@@ -1,0 +1,19 @@
+import { stripTypeScriptTypes } from 'node:module';
+import { readdir, readFile, mkdir, writeFile, copyFile } from 'node:fs/promises';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root=dirname(fileURLToPath(import.meta.url));
+const src=join(root,'node_modules/@earendil-works/pi-claude-code');
+const dst=join(root,'vendor/pi-claude-code');
+await mkdir(dst,{recursive:true});
+for(const name of await readdir(join(src,'src'))) {
+  if(!name.endsWith('.ts')) continue;
+  const text=await readFile(join(src,'src',name),'utf8');
+  const js=stripTypeScriptTypes(text,{mode:'transform'}).replace(/(from\s+["']|import\s*\(["'])(\.[^"']+)\.ts(["'])/g,'$1$2.mjs$3');
+  await writeFile(join(dst,name.replace(/\.ts$/,'.mjs')),js);
+}
+await copyFile(join(src,'LICENSE'),join(dst,'LICENSE'));
+await mkdir(join(root,'bin'),{recursive:true});
+await copyFile(process.execPath,join(root,'bin/node.exe'));
+console.log('Prepared Pi Claude adapter and bundled Node runtime.');

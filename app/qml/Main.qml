@@ -12,7 +12,7 @@ ApplicationWindow {
     minimumHeight: 700
     flags: Qt.Window | Qt.FramelessWindowHint
     title: "Auraboros · 0.0.1"
-    font.family: "JetBrainsMono Nerd Font"
+    font.family: workspace.font
     color: "#050505"
     palette.window: "#050505"
     palette.base: "#0c0c0c"
@@ -186,6 +186,7 @@ ApplicationWindow {
                                                                     root.showMaximized()
         }
         Text {
+            font.family: workspace.font
             x: 27
             anchors.verticalCenter: parent.verticalCenter
             text: "A U R A B O R O S"
@@ -235,11 +236,13 @@ ApplicationWindow {
                 width: parent.width
                 height: 72
                 Text {
+                    font.family: workspace.font
                     text: "◎"
                     color: "#e4e4e4"
                     font.pixelSize: 29
                 }
                 Text {
+                    font.family: workspace.font
                     visible: !root.sidebarCollapsed
                     x: 42
                     y: 5
@@ -249,6 +252,7 @@ ApplicationWindow {
                     font.weight: Font.Medium
                 }
                 Text {
+                    font.family: workspace.font
                     visible: !root.sidebarCollapsed
                     x: 43
                     y: 31
@@ -292,6 +296,7 @@ ApplicationWindow {
                     width: parent.width
                     height: 43
                     Text {
+                        font.family: workspace.font
                         x: 0
                         anchors.verticalCenter: parent.verticalCenter
                         text: modelData.icon
@@ -299,6 +304,7 @@ ApplicationWindow {
                         font.pixelSize: 17
                     }
                     Text {
+                        font.family: workspace.font
                         visible: !root.sidebarCollapsed
                         x: 29
                         anchors.verticalCenter: parent.verticalCenter
@@ -320,6 +326,7 @@ ApplicationWindow {
                 height: 37
             }
             Text {
+                font.family: workspace.font
                 visible: !root.sidebarCollapsed
                 text: "ТЕКУЩИЙ КУРС"
                 color: "#505050"
@@ -328,6 +335,7 @@ ApplicationWindow {
                 bottomPadding: 10
             }
             Text {
+                font.family: workspace.font
                 visible: !root.sidebarCollapsed
                 width: parent.width
                 text: root.current ? (root.workspaceState.courses.find(c => c.id
@@ -357,6 +365,7 @@ ApplicationWindow {
                 }
             }
             Text {
+                font.family: workspace.font
                 visible: !root.sidebarCollapsed && root.current && root.workspaceState.spaces.some(
                              s => s.course === root.current.course && s.sublesson)
                 text: "СУБ-УРОКИ"
@@ -400,6 +409,7 @@ ApplicationWindow {
                 }
             }
             Text {
+                font.family: workspace.font
                 visible: !root.sidebarCollapsed
                 text: "НА ЭТОМ УСТРОЙСТВЕ"
                 color: "#565656"
@@ -407,6 +417,7 @@ ApplicationWindow {
                 font.letterSpacing: 0.8
             }
             Text {
+                font.family: workspace.font
                 visible: !root.sidebarCollapsed
                 text: "0.0.1 / local alpha"
                 color: "#424242"
@@ -455,6 +466,7 @@ ApplicationWindow {
                             }
                             Text {
                                 id: tabLabel
+                                font.family: workspace.font
                                 x: 36
                                 width: parent.width - 79
                                 elide: Text.ElideRight
@@ -676,6 +688,7 @@ ApplicationWindow {
                 y: 30
                 spacing: 10
                 Text {
+                    font.family: workspace.font
                     text: "ПРОСТРАНСТВО / " + (root.current && root.current.sublesson ? "СУБ-УРОК" :
                                                                                         "УРОК")
                     color: "#686868"
@@ -683,6 +696,7 @@ ApplicationWindow {
                     font.letterSpacing: 1.4
                 }
                 Text {
+                    font.family: workspace.font
                     text: ((root.workspaceState.courses.find(c => root.current && c.id
                                                                   === root.current.course)
                             || {}).demo ? "Демо" : "Локальный курс") + " · " + (ai.data.connected ? (
@@ -736,6 +750,7 @@ ApplicationWindow {
                 }
             }
             Text {
+                font.family: workspace.font
                 anchors.left: parent.left
                 anchors.leftMargin: 43
                 anchors.bottom: parent.bottom
@@ -745,6 +760,7 @@ ApplicationWindow {
                 font.pixelSize: 8
             }
             Text {
+                font.family: workspace.font
                 anchors.right: parent.right
                 anchors.rightMargin: 35
                 anchors.bottom: parent.bottom
@@ -761,6 +777,7 @@ ApplicationWindow {
             width: parent.width - 260
             spacing: 24
             Text {
+                font.family: workspace.font
                 width: parent.width
                 text: root.current ? root.current.title : ""
                 color: "#dddddd"
@@ -768,6 +785,7 @@ ApplicationWindow {
                 wrapMode: Text.WordWrap
             }
             Text {
+                font.family: workspace.font
                 width: parent.width
                 text: root.current ? root.current.goal || "" : ""
                 color: "#8b8b8b"
@@ -803,6 +821,7 @@ ApplicationWindow {
                 anchors.centerIn: parent
                 spacing: 20
                 Text {
+                    font.family: workspace.font
                     text: ai.data.operation
                     color: "#aaaaaa"
                     font.pixelSize: 11
@@ -825,6 +844,7 @@ ApplicationWindow {
         color: "#151515"
         Text {
             id: toast
+            font.family: workspace.font
             x: 18
             y: 18
             width: parent.width - 36

@@ -23,6 +23,7 @@ ScrollView {
         y: pages.board.section === "welcome" ? 100 : 60
         spacing: 26
         Text {
+            font.family: workspace.font
             visible: pages.board.section === "welcome"
             text: "Знания.\nБез границ."
             color: "#eeeeee"
@@ -31,6 +32,7 @@ ScrollView {
             font.weight: Font.Medium
         }
         Text {
+            font.family: workspace.font
             visible: pages.board.section !== "welcome"
             text: pages.board.section === "courses" ? "Мои курсы" : pages.board.section === "settings"
                                                       ? "Подключения" : pages.board.section
@@ -43,6 +45,7 @@ ScrollView {
             font.weight: Font.Medium
         }
         Text {
+            font.family: workspace.font
             Layout.fillWidth: true
             text: pages.board.section === "welcome"
                   ? "Подключи свой аккаунт AI, выбери цель — и начни учиться.\nКурсы и история останутся на этом устройстве." :
@@ -94,11 +97,13 @@ ScrollView {
                 Layout.fillWidth: true
                 spacing: 12
                 Text {
+                    font.family: workspace.font
                     text: providerEntry.modelData.name
                     color: "#d8d8d8"
                     font.pixelSize: 20
                 }
                 Text {
+                    font.family: workspace.font
                     text: providerEntry.modelData.connected ? "Вход сохранён" :
                                                               "Аккаунт не подключён"
                     color: "#777777"
@@ -130,6 +135,7 @@ ScrollView {
             Layout.fillWidth: true
         }
         Text {
+            font.family: workspace.font
             visible: pages.board.section === "settings"
             text: "МОДЕЛЬ ДЛЯ ОБУЧЕНИЯ"
             color: "#686868"
@@ -188,12 +194,47 @@ ScrollView {
             }
         }
         Text {
+            font.family: workspace.font
+            visible: pages.board.section === "settings"
+            text: "ШРИФТ"
+            color: "#686868"
+            font.pixelSize: 9
+            font.letterSpacing: 1.2
+            topPadding: 14
+        }
+        ColumnLayout {
+            visible: pages.board.section === "settings"
+            Layout.fillWidth: true
+            spacing: 8
+            MonoCombo {
+                id: fontChoice
+                objectName: "font-select"
+                Layout.fillWidth: true
+                model: workspace.fonts()
+                currentIndex: Math.max(0, fontChoice.model.indexOf(workspace.font))
+                displayText: workspace.font
+                onActivated: workspace.chooseFont(currentText)
+            }
+            Text {
+                font.family: workspace.font
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: "Съешь ещё этих мягких булок — ↗ ✦ ⠿ ✓ ✎ ⌄ ⌘ ▤ ◎ □ − × ·"
+                color: "#8a8a8a"
+                font.pixelSize: 13
+                wrapMode: Text.WordWrap
+                lineHeight: 1.5
+            }
+        }
+        Text {
+            font.family: workspace.font
             visible: pages.board.section === "settings" && ai.data.verified
             text: "✓ Выбранная модель успешно ответила."
             color: "#c2c2c2"
             font.pixelSize: 12
         }
         Text {
+            font.family: workspace.font
             visible: pages.board.section === "settings"
             Layout.fillWidth: true
             text: "Доступ к конкретной модели проверяется настоящим запросом.\nClaude работает через официальный Claude Code; действуют условия и лимиты твоего аккаунта.\n\nДАННЫЕ НА УСТРОЙСТВЕ\n"
@@ -211,6 +252,7 @@ ScrollView {
                 Layout.fillWidth: true
                 spacing: 14
                 Text {
+                    font.family: workspace.font
                     text: courseEntry.modelData.demo ? "ДЕМОНСТРАЦИОННЫЙ КУРС" : (
                                                            courseEntry.modelData.type
                                                            || "КУРС").toUpperCase()
@@ -219,6 +261,7 @@ ScrollView {
                     font.letterSpacing: 1.2
                 }
                 Text {
+                    font.family: workspace.font
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     text: courseEntry.modelData.title
@@ -227,6 +270,7 @@ ScrollView {
                     wrapMode: Text.WordWrap
                 }
                 Text {
+                    font.family: workspace.font
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     text: courseEntry.modelData.goal || ""
@@ -251,6 +295,7 @@ ScrollView {
                     }
                 }
                 Text {
+                    font.family: workspace.font
                     visible: pages.workspaceState.spaces.some(s => s.course
                                                                    === courseEntry.modelData.id
                                                                    && s.sublesson)
@@ -344,6 +389,7 @@ ScrollView {
             }
         }
         Text {
+            font.family: workspace.font
             visible: pages.board.section === "builder" && !!pages.plan
             Layout.fillWidth: true
             textFormat: Text.PlainText
@@ -362,6 +408,7 @@ ScrollView {
                 Layout.fillWidth: true
                 spacing: 10
                 Text {
+                    font.family: workspace.font
                     text: "УРОК " + (planEntry.index + 1)
                     color: "#686868"
                     font.pixelSize: 9

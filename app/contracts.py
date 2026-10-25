@@ -56,6 +56,10 @@ class Settings(TypedDict, total=False):
     model: str
 
 
+class Appearance(TypedDict, total=False):
+    font: str
+
+
 class Lesson(TypedDict):
     title: str
     goal: str
@@ -76,6 +80,7 @@ class State(TypedDict):
     collapsed: bool
     onboarded: NotRequired[bool]
     settings: NotRequired[Settings]
+    appearance: NotRequired[Appearance]
     verified: NotRequired[list[str]]
     connections: NotRequired[dict[str, bool]]
     draftPlan: NotRequired[Plan]

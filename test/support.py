@@ -6,10 +6,12 @@ from pathlib import Path
 
 import main as module
 from contracts import Space
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QFontDatabase, QGuiApplication
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 app = QGuiApplication.instance() or QGuiApplication([])
+for font_file in sorted((APP_ROOT / "app/fonts").glob("*.ttf")):
+    QFontDatabase.addApplicationFont(str(font_file))
 
 
 class WorkspaceCase(unittest.TestCase):

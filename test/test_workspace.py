@@ -47,6 +47,55 @@ class WorkspaceTests(base.WorkspaceCase):
         self.workspace.submit(drafts[0]["id"], "Мой вопрос")
         self.assertEqual(drafts[0]["kind"], "user")
 
+    def test_font_choice_is_listed_persists_and_rejects_unknown(self):
+        fonts = self.workspace.fonts()
+        self.assertIn(module.DEFAULT_FONT, fonts)
+        self.assertEqual(self.workspace.font, module.DEFAULT_FONT)
+        target = next((f for f in fonts if f != module.DEFAULT_FONT), None)
+        if target is None:
+            self.skipTest("No installed font with Cyrillic support was found")
+        self.workspace.chooseFont(target)
+        self.assertEqual(self.workspace.font, target)
+        self.assertEqual(app.font().family(), target)
+        self.workspace.chooseFont("Шрифт, которого нет")
+        self.assertEqual(self.workspace.font, target)
+        self.workspace.flush()
+        restored = module.Workspace(self.path)
+        try:
+            self.assertEqual(restored.font, target)
+            self.assertIn(target, restored.fonts())
+        finally:
+            restored.db.close()
+
+    def test_font_change_reaches_every_text_item(self):
+        self.workspace.applyFont()
+        engine = QQmlApplicationEngine()
+        engine.rootContext().setContextProperty("workspace", self.workspace)
+        engine.rootContext().setContextProperty("ai", self.workspace.ai)
+        engine.rootContext().setContextProperty("storagePath", str(self.path.parent))
+        warnings = []
+        engine.warnings.connect(lambda errors: warnings.extend(str(e.toString()) for e in errors))
+        engine.load(QUrl.fromLocalFile(str(APP_ROOT / "app/qml/Main.qml")))
+        self.assertTrue(engine.rootObjects(), warnings)
+        root = cast(QQuickWindow, engine.rootObjects()[0])
+        QTest.qWait(300)
+        target = next((f for f in self.workspace.fonts() if f != module.DEFAULT_FONT), None)
+        if target is None:
+            self.skipTest("No installed font with Cyrillic support was found")
+        self.workspace.chooseFont(target)
+        QTest.qWait(300)
+        families = []
+        for item in root.findChildren(QObject):
+            if item.metaObject().indexOfProperty("font") < 0:
+                continue
+            families.append(item.property("font").family())
+        self.assertGreater(len(families), 100, "QML tree did not render any fonted items")
+        self.assertEqual(sorted(set(families)), [target], warnings)
+        self.assertEqual(warnings, [])
+        root.close()
+        engine.deleteLater()
+        app.processEvents()
+
     def test_canvas_zoom_pan_and_drag(self):
         engine = QQmlApplicationEngine()
         engine.rootContext().setContextProperty("workspace", self.workspace)

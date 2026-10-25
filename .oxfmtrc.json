@@ -1,0 +1,26 @@
+{
+  "printWidth": 100,
+  "singleQuote": true,
+  "semi": true,
+  "tabWidth": 2,
+  "endOfLine": "lf",
+  "ignorePatterns": [
+    ".git/**",
+    ".venv/**",
+    ".cache/**",
+    ".ruff_cache/**",
+    ".pytest_cache/**",
+    "**/__pycache__/**",
+    "**/node_modules/**",
+    "backend/vendor/**",
+    "backend/bin/**",
+    "build/**",
+    "dist/**",
+    "smoke-output/**",
+    "data/**",
+    "licenses/**",
+    "**/package-lock.json",
+    "uv.lock",
+    "THIRD_PARTY_NOTICES.md"
+  ]
+}

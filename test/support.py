@@ -3,13 +3,14 @@
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 
 import main as module
 from contracts import Space
 from PySide6.QtGui import QFontDatabase, QGuiApplication
 
 APP_ROOT = Path(__file__).resolve().parents[1]
-app = QGuiApplication.instance() or QGuiApplication([])
+app = cast(QGuiApplication, QGuiApplication.instance() or QGuiApplication([]))
 for font_file in sorted((APP_ROOT / "app/fonts").glob("*.ttf")):
     QFontDatabase.addApplicationFont(str(font_file))
 

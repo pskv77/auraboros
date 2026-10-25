@@ -8,13 +8,43 @@ export interface Quiz {
   correct: number;
   explanation: string;
 }
-export interface LessonResult {
+export interface KnowledgeDelta {
+  processedEvents: string[];
+  concepts: { id: string; label: string; domain: string; aliases: string[] }[];
+  observations: {
+    event: string;
+    concept: string;
+    outcome: 'unverified' | 'introduced' | 'demonstrated' | 'gap';
+    reason: string;
+    misconception: string;
+  }[];
+  relations: {
+    source: string;
+    target: string;
+    kind: 'prerequisite' | 'part_of' | 'related';
+    event: string;
+  }[];
+}
+export interface CourseDelta {
+  reason: string;
+  events: string[];
+  add: { id: string; title: string; goal: string }[];
+  skip: string[];
+  order: string[];
+}
+export interface LearningFields {
+  knowledgeDelta?: KnowledgeDelta;
+  knowledgeError?: string;
+  courseDelta?: CourseDelta;
+  courseError?: string;
+}
+export interface LessonResult extends LearningFields {
   title: string;
   text: string;
   complete: boolean;
   quiz?: Quiz;
 }
-export interface PlanResult {
+export interface PlanResult extends LearningFields {
   title: string;
   summary: string;
   lessons: { title: string; goal: string }[];

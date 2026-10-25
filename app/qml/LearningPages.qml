@@ -54,9 +54,7 @@ ScrollView {
                       pages.board.section === "builder" ? (pages.plan
                                                            ? "Отредактируй темы и цели. Начнём обучение, когда план тебе подойдёт." :
                                                              "AI предложит план курса. Ты сможешь изменить его перед началом.") :
-                                                          pages.board.section === "knowledge"
-                                                          ? "Граф знаний появится в следующей итерации." :
-                                                            "Открывай уроки, продолжай обсуждения и исследуй суб-уроки."
+                                                          "Открывай уроки, продолжай обсуждения и исследуй суб-уроки."
             color: "#858585"
             font.pixelSize: 13
             wrapMode: Text.WordWrap
@@ -279,18 +277,45 @@ ScrollView {
                     wrapMode: Text.WordWrap
                     lineHeight: 1.4
                 }
+                Text {
+                    font.family: workspace.font
+                    visible: !!courseEntry.modelData.adaptationReason
+                    Layout.fillWidth: true
+                    text: "МАРШРУТ ОБНОВЛЁН\n" + (courseEntry.modelData.adaptationReason || "")
+                    textFormat: Text.PlainText
+                    color: "#9b9b9b"
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                }
                 Repeater {
-                    model: pages.workspaceState.spaces.filter(s => s.course
-                                                                   === courseEntry.modelData.id &&
-                                                                   !s.sublesson)
-                    delegate: ActionButton {
+                    model: pages.board.lessonsForCourse(courseEntry.modelData.id)
+                    delegate: ColumnLayout {
                         id: lessonLink
                         required property var modelData
-                        text: (modelData.completed ? "✓ " : "· ") + modelData.title + " ↗"
-                        leftPadding: 0
-                        onClicked: {
-                            workspace.activate(modelData.id);
-                            pages.board.section = "space";
+                        Layout.fillWidth: true
+                        spacing: 3
+                        ActionButton {
+                            Layout.fillWidth: true
+                            text: (lessonLink.modelData.completed ? "✓ " :
+                                                                    lessonLink.modelData.skipped
+                                                                    ? "↷ " : "· ")
+                                  + lessonLink.modelData.title + " ↗"
+                            leftPadding: 0
+                            onClicked: {
+                                workspace.activate(lessonLink.modelData.id);
+                                pages.board.section = "space";
+                            }
+                        }
+                        Text {
+                            font.family: workspace.font
+                            Layout.fillWidth: true
+                            visible: !!lessonLink.modelData.adaptationReason
+                            text: (lessonLink.modelData.skipped ? "Пропущен: " : "") + (
+                                      lessonLink.modelData.adaptationReason || "")
+                            textFormat: Text.PlainText
+                            color: "#777777"
+                            font.pixelSize: 10
+                            wrapMode: Text.WordWrap
                         }
                     }
                 }

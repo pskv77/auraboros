@@ -4,6 +4,7 @@ import {
   SessionManager,
   SettingsManager,
 } from '@earendil-works/pi-coding-agent';
+import { learningFields } from './learning.mjs';
 
 /**
  * @param {string} raw
@@ -24,9 +25,11 @@ export function parseResult(raw, kind) {
     value = JSON.parse(text);
   } catch {
     if (kind === 'lesson' && !raw.trim().startsWith('{'))
-      return { title: 'Продолжим', text: raw, complete: false };
+      return { title: 'Продолжим', text: raw, complete: false, ...learningFields({}) };
     throw new Error('Модель вернула некорректный формат. Повтори запрос.');
   }
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('Модель вернула некорректный формат. Повтори запрос.');
   if (kind === 'plan') {
     if (
       typeof value.title !== 'string' ||
@@ -36,6 +39,7 @@ export function parseResult(raw, kind) {
     )
       throw new Error('План курса не прошёл проверку. Попробуй ещё раз.');
     return {
+      ...learningFields(value),
       title: value.title.slice(0, 120),
       summary: String(value.summary || '').slice(0, 3000),
       lessons: value.lessons.map((/** @type {{title: string, goal: string}} */ l) => {
@@ -49,6 +53,7 @@ export function parseResult(raw, kind) {
     throw new Error('Модель вернула пустой ответ.');
   /** @type {import('./types/contracts.d.mts').LessonResult} */
   const result = {
+    ...learningFields(value),
     title: String(value.title || 'Продолжим').slice(0, 160),
     text: value.text.slice(0, 60000),
     complete: value.complete === true,

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import os
 import sqlite3
 import sys
@@ -12,7 +13,8 @@ from typing import cast
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
 from ai import AIController
-from contracts import Course, Node, Space, State
+from contracts import Course, JsonObject, LearningEvent, Node, Space, State
+from knowledge import Knowledge, migrate
 from PySide6.QtCore import Property, QObject, QStandardPaths, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
@@ -124,6 +126,8 @@ class Workspace(QObject):
         )
         row = self.db.execute("SELECT data FROM workspace WHERE id=1").fetchone()
         self.state: State = json.loads(row[0]) if row else initial_state()
+        migrate(self.state)
+        self.learning = Knowledge(self.state)
         self.state.setdefault("onboarded", False)
         self.state.setdefault("appearance", {}).setdefault("font", DEFAULT_FONT)
         for space in self.state["spaces"]:
@@ -150,6 +154,52 @@ class Workspace(QObject):
         return self.state["appearance"]["font"]
 
     font = Property(str, view_font, notify=changed)
+
+    def knowledge_data(self) -> JsonObject:
+        return self.learning.view()
+
+    knowledge = Property("QVariantMap", knowledge_data, notify=changed)  # pyrefly: ignore[bad-argument-type]
+
+    def record_learning(
+        self,
+        kind: str,
+        space: Space | None = None,
+        node_id: str = "",
+        payload: JsonObject | None = None,
+        **extra: str,
+    ) -> LearningEvent:
+        event = self.learning.record(kind, space, node_id, payload, **extra)
+        self.save()
+        self.flush()
+        return event
+
+    @Slot(float, float, float)
+    def knowledgeCamera(self, x: float, y: float, zoom: float) -> None:
+        if all(math.isfinite(v) for v in (x, y, zoom)) and 0.25 <= zoom <= 1.8:
+            self.learning.data["camera"] = dict(x=x, y=y, zoom=zoom)
+            self.save(False)
+
+    @Slot(str)
+    def openKnowledgeEvidence(self, event_id: str) -> None:
+        event = next(
+            (
+                e
+                for e in self.learning.data["events"]
+                if e["id"] == event_id and e["state"] != "invalid"
+            ),
+            None,
+        )
+        if not event:
+            return
+        space_id = event["space"]
+        if not space_id and event["course"]:
+            course = next((c for c in self.state["courses"] if c["id"] == event["course"]), None)
+            space_id = next(iter(course.get("lessonOrder", [])), "") if course else ""
+        if any(s["id"] == space_id for s in self.state["spaces"]):
+            self.activate(space_id)
+            self.ai.navigate.emit("space")
+            if event["node"]:
+                self.ai.focusNode.emit(event["node"])
 
     def active_space(self) -> Space | None:
         return next((s for s in self.state["spaces"] if s["id"] == self.state["active"]), None)
@@ -184,7 +234,7 @@ class Workspace(QObject):
 
     def applyFont(self) -> None:
         application = QGuiApplication.instance()
-        if application:
+        if isinstance(application, QGuiApplication):
             application.setFont(QFont(self.state["appearance"]["font"], 10))
 
     @Slot(str)
@@ -268,8 +318,10 @@ class Workspace(QObject):
         space = self.active_space()
         node = next((n for n in space["nodes"] if n["id"] == node_id), None) if space else None
         if space is not None and node:
+            if node["kind"] != "draft":
+                return
             node.update(kind="user", title="Мой вопрос", text=text[:20000])
-            self.save()
+            self.record_learning("message", space, node_id, dict(text=node["text"]))
             self.ai.reply(space, node_id)
 
     @Slot(str)
@@ -299,8 +351,10 @@ class Workspace(QObject):
                 break
             removed |= descendants
         space["nodes"] = [n for n in space["nodes"] if n["id"] not in removed or n["id"] == node_id]
+        self.learning.invalidate(space["id"], removed)
         node["text"] = text.strip()[:20000]
-        self.save()
+        node["revision"] = node.get("revision", 1) + 1
+        self.record_learning("message", space, node_id, dict(text=node["text"]))
         self.notice.emit("Продолжение этой ветки удалено. Суб-уроки сохранены.")
         if self.ai.view_data()["connected"]:
             self.ai.reply(space, node_id)
@@ -316,8 +370,22 @@ class Workspace(QObject):
                 and (answer == -2 or 0 <= answer < len(node["options"]))
             ):
                 node["answer"] = answer
-                self.save()
-                if self.ai.view_data()["connected"]:
+                self.record_learning(
+                    "quiz",
+                    space,
+                    node_id,
+                    dict(
+                        question=node["text"],
+                        answer="Не знаю" if answer == -2 else node["options"][answer],
+                        outcome="unknown"
+                        if answer == -2
+                        else "correct"
+                        if answer == node["correct"]
+                        else "incorrect",
+                        explanation=node["explanation"],
+                    ),
+                )
+                if space is not None and self.ai.view_data()["connected"]:
                     self.ai.reply(
                         space,
                         node_id,
@@ -359,7 +427,11 @@ class Workspace(QObject):
             )
         )
         self.state["active"] = space_id
-        self.save()
+        sublesson = self.active_space()
+        assert sublesson is not None
+        self.record_learning(
+            "sublesson", sublesson, sublesson["nodes"][0]["id"], dict(text=node["text"])
+        )
         self.notice.emit(
             "Суб-урок сохранён в курсе. Нажми «Начать объяснение», когда будешь готов."
         )
@@ -368,7 +440,9 @@ class Workspace(QObject):
     def create_course(self, title: str, goal: str) -> None:
         if not title.strip():
             return
-        course = dict(id=uid(), title=title.strip()[:120], goal=goal.strip()[:2000], demo=False)
+        course: Course = dict(
+            id=uid(), title=title.strip()[:120], goal=goal.strip()[:2000], demo=False
+        )
         space_id = uid()
         self.state["courses"].append(course)
         self.state["spaces"].append(
@@ -393,7 +467,12 @@ class Workspace(QObject):
             )
         )
         self.state["active"] = space_id
-        self.save()
+        course["lessonOrder"] = [space_id]
+        self.record_learning(
+            "course_created",
+            payload=dict(title=course["title"], goal=course["goal"]),
+            course=course["id"],
+        )
 
 
 def main() -> int:

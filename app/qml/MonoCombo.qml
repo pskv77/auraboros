@@ -6,7 +6,7 @@ ComboBox {
     id: control
     readonly property bool menuOpen: popup.visible
     implicitHeight: 44
-    font.family: "JetBrainsMono Nerd Font"
+    font.family: workspace.font
     font.pixelSize: 12
     leftPadding: 14
     rightPadding: 35
@@ -22,6 +22,7 @@ ComboBox {
         radius: 5
     }
     indicator: Text {
+        font.family: workspace.font
         x: control.width - 25
         anchors.verticalCenter: parent.verticalCenter
         text: "⌄"

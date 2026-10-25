@@ -6,6 +6,7 @@ ColumnLayout {
     visible: !!ai.data.auth.message || !!ai.data.auth.promptId
     spacing: 16
     Text {
+        font.family: workspace.font
         Layout.fillWidth: true
         text: ai.data.auth.message || ""
         color: "#b0b0b0"

@@ -41,12 +41,14 @@ Rectangle {
                 spacing: 12
                 anchors.verticalCenter: parent.verticalCenter
                 Text {
+                    font.family: workspace.font
                     text: card.node.kind === "quiz" ? "?" : card.node.kind === "user" || card.node.kind === "draft"
                                                       ? "↗" : "✦"
                     color: "#7d7d7d"
                     font.pixelSize: 13
                 }
                 Text {
+                    font.family: workspace.font
                     text: card.node.kind === "quiz" ? "ПРОВЕРКА ПОНИМАНИЯ" : card.node.kind
                                                       === "draft" ? "НОВЫЙ ВОПРОС" : card.node.kind
                                                                     === "user" ? "ТВОЙ ВОПРОС" :
@@ -60,6 +62,7 @@ Rectangle {
                 }
             }
             Text {
+                font.family: workspace.font
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 text: "⠿"
@@ -83,6 +86,7 @@ Rectangle {
             }
         }
         Text {
+            font.family: workspace.font
             Layout.fillWidth: true
             textFormat: Text.PlainText
             text: card.node.kind === "complete" ? "Урок завершён" : card.node.title
@@ -93,6 +97,7 @@ Rectangle {
             lineHeight: 1.2
         }
         Text {
+            font.family: workspace.font
             Layout.fillWidth: true
             visible: card.node.kind !== "draft" && !card.editing
             text: card.node.status === "streaming" && ai.stream.node === card.node.id ? (
@@ -123,6 +128,7 @@ Rectangle {
             background: Item {}
         }
         Text {
+            font.family: workspace.font
             Layout.fillWidth: true
             visible: card.node.status === "error" || card.node.status === "interrupted"
             textFormat: Text.PlainText
@@ -193,6 +199,7 @@ Rectangle {
                         border.width: 1
                         border.color: card.node.answer === quizOption.index ? "#dedede" : "#454545"
                         Text {
+                            font.family: workspace.font
                             anchors.centerIn: parent
                             text: card.node.answer === quizOption.index ? "•" : ""
                             color: "#111111"
@@ -201,6 +208,7 @@ Rectangle {
                     }
                     Text {
                         id: optionText
+                        font.family: workspace.font
                         x: 31
                         y: 13
                         width: parent.width - 40
@@ -228,6 +236,7 @@ Rectangle {
                 onClicked: workspace.answer(card.node.id, -2)
             }
             Text {
+                font.family: workspace.font
                 Layout.fillWidth: true
                 visible: card.node.answer !== undefined && card.node.answer !== -1
                 text: (card.node.answer === card.node.correct ? "✓ Верно. " : (card.node.answer ===
@@ -282,6 +291,7 @@ Rectangle {
             Layout.fillWidth: true
             visible: card.node.kind === "draft" || card.editing
             Text {
+                font.family: workspace.font
                 visible: card.editing
                 Layout.fillWidth: true
                 text: "Продолжение этой ветки будет удалено. Суб-уроки сохранятся."

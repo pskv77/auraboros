@@ -11,7 +11,7 @@ Button {
     rightPadding: 12
     hoverEnabled: true
     font.pixelSize: 11
-    font.family: "JetBrainsMono Nerd Font"
+    font.family: workspace.font
     font.weight: Font.Normal
     contentItem: Text {
         text: control.text

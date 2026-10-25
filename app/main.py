@@ -91,6 +91,26 @@ def initial_state() -> State:
     }
 
 
+DEFAULT_FONT = "JetBrainsMono Nerd Font"
+_font_cache: list[str] | None = None
+
+
+def available_fonts() -> list[str]:
+    """Bundled font first, then installed families that can render Russian text."""
+    global _font_cache
+    if _font_cache is None:
+        cyrillic = QFontDatabase.WritingSystem.Cyrillic
+        usable: list[str] = []
+        for family in QFontDatabase.families():
+            if family.startswith(".") or QFontDatabase.isPrivateFamily(family):
+                continue
+            if cyrillic in QFontDatabase.writingSystems(family):
+                usable.append(family)
+        rest = sorted((f for f in usable if f != DEFAULT_FONT), key=str.lower)
+        _font_cache = [DEFAULT_FONT, *rest]
+    return list(_font_cache)
+
+
 class Workspace(QObject):
     changed = Signal()
     notice = Signal(str)
@@ -105,6 +125,7 @@ class Workspace(QObject):
         row = self.db.execute("SELECT data FROM workspace WHERE id=1").fetchone()
         self.state: State = json.loads(row[0]) if row else initial_state()
         self.state.setdefault("onboarded", False)
+        self.state.setdefault("appearance", {}).setdefault("font", DEFAULT_FONT)
         for space in self.state["spaces"]:
             space.setdefault("open", True)
             for node in space["nodes"]:
@@ -125,6 +146,11 @@ class Workspace(QObject):
     # PySide accepts Qt type names at runtime; its constructor stub accepts only types.
     data = Property("QVariantMap", view_data, notify=changed)  # pyrefly: ignore[bad-argument-type]
 
+    def view_font(self) -> str:
+        return self.state["appearance"]["font"]
+
+    font = Property(str, view_font, notify=changed)
+
     def active_space(self) -> Space | None:
         return next((s for s in self.state["spaces"] if s["id"] == self.state["active"]), None)
 
@@ -140,6 +166,26 @@ class Workspace(QObject):
             (json.dumps(self.state, ensure_ascii=False),),
         )
         self.db.commit()
+
+    @Slot(result="QVariantList")
+    def fonts(self) -> list[str]:
+        return available_fonts()
+
+    @Slot(str)
+    def chooseFont(self, family: str) -> None:
+        if family not in available_fonts():
+            self.notice.emit("Такой шрифт недоступен.")
+            return
+        if self.state["appearance"]["font"] == family:
+            return
+        self.state["appearance"]["font"] = family
+        self.applyFont()
+        self.save()
+
+    def applyFont(self) -> None:
+        application = QGuiApplication.instance()
+        if application:
+            application.setFont(QFont(self.state["appearance"]["font"], 10))
 
     @Slot(str)
     def activate(self, space_id: str) -> None:
@@ -370,13 +416,13 @@ def main() -> int:
     for font_file in sorted(Path(__file__).with_name("fonts").glob("*.ttf")):
         if QFontDatabase.addApplicationFont(str(font_file)) == -1:
             raise RuntimeError(f"Unable to load bundled font: {font_file.name}")
-    app.setFont(QFont("JetBrainsMono Nerd Font", 10))
     data_dir = Path(
         args.data_dir
         or QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
     )
     data_dir.mkdir(parents=True, exist_ok=True)
     workspace = Workspace(data_dir / "workspace.sqlite3")
+    workspace.applyFont()
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("workspace", workspace)
     engine.rootContext().setContextProperty("ai", workspace.ai)

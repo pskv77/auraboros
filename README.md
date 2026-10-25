@@ -43,46 +43,36 @@ Python, Node.js, Pi и Claude Code в готовой сборке устанав
 Ответы AI не подменяются демонстрационными: при ошибке показывается ошибка.
 Предустановленный демо-курс явно помечен.
 
-## Разработка
+## Development
 
-Нужны Python 3.12+, Node.js 24.19+ и npm.
+Requires Windows x64, [uv](https://docs.astral.sh/uv/getting-started/installation/),
+Node.js 24.19+ and npm. Python 3.12 and project dependencies are managed by uv.
 
 ```powershell
 .\setup.ps1
-.venv\Scripts\python app\main.py
+uv run poe run
 ```
-
-Для отдельного локального профиля: `--data-dir PATH`.
-При запуске закрывай предыдущую копию приложения, использующую тот же профиль.
-
-## Проверки и сборка
 
 ```powershell
-.venv\Scripts\python -m unittest discover -s test -p "test_*.py" -v
-Push-Location backend
-node --test test/turn.test.mjs
-Pop-Location
-.\build.ps1
+uv run poe format
+uv run poe lint
+uv run poe typecheck
+uv run poe test
+uv run poe check
+uv run poe build
 ```
 
-Проверка собранной поставки без входа в аккаунты:
-
-```powershell
-dist\Auraboros\Auraboros.exe --smoke --check-backend --data-dir smoke-output\frozen-profile --screenshot smoke-output\frozen.png
-```
-
-Тесты используют синтетические данные и локальный HTTP-сервер, не реальные аккаунты.
-Они проверяют Pi SDK, поток, отсутствие файловых инструментов, отмену до запроса,
-шифрование, работу веток, учебный цикл, выбор модели и интерфейс. Реальные OAuth,
-доступность конкретной модели, сетевые ограничения и лимиты подписки требуют ручного
-прохождения в приложении. Вход сам по себе не доказывает доступ к выбранной модели.
+Setup installs commit, push, and Conventional Commits message hooks.
+See [the developer guide](docs/DEVELOPMENT.md) for dependency updates, individual
+checks, isolated profiles, hook recovery, and source/frozen smoke commands.
+Tests use synthetic credentials and local fixtures; authenticated provider access
+requires a separate manual check in the app.
 
 ## Следующие итерации
 
 Граф знаний и API, интерпретаторы, генерация изображений и схем, полноценный
 фактчекинг, вопросы с несколькими правильными ответами, экспорт/импорт и обновления.
 Релиз и готовая сборка: https://github.com/Neurozepam/auraboros/releases/tag/v0.0.1 .
-
 
 Ответ на открытый вопрос AI в alpha: «+ вопрос» под блоком → «Отправить».
 Порядок следующих релизов: [docs/RELEASING.md](docs/RELEASING.md).

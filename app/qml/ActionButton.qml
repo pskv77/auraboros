@@ -17,12 +17,14 @@ Button {
         text: control.text
         font: control.font
         elide: Text.ElideRight
-        color: !control.enabled ? "#414141" : control.primary ? "#090909" : control.hovered ? "#f0f0f0" : "#909090"
+        color: !control.enabled ? "#414141" : control.primary ? "#090909" : control.hovered
+                                                                ? "#f0f0f0" : "#909090"
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
     }
     background: Rectangle {
         radius: 5
-        color: control.primary ? (control.hovered ? "#ffffff" : control.accent) : control.hovered ? "#141414" : "transparent"
+        color: control.primary ? (control.hovered ? "#ffffff" : control.accent) : control.hovered ? "#141414" :
+                                                                                                    "transparent"
     }
 }

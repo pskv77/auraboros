@@ -4,13 +4,16 @@ import {
   SessionManager,
   SettingsManager,
 } from '@earendil-works/pi-coding-agent';
+import { learningFields } from './learning.mjs';
+import { FACTCHECK_PROMPT, SourceRegistry, validateFactCheck } from './factcheck.mjs';
 
 /**
  * @param {string} raw
  * @param {import('./types/contracts.d.mts').Kind} kind
+ * @param {import('./research.mjs').Research} [research]
  * @returns {import('./types/contracts.d.mts').TurnResult}
  */
-export function parseResult(raw, kind) {
+export function parseResult(raw, kind, research) {
   if (kind === 'test') return { text: raw };
   let text = raw
     .trim()
@@ -24,9 +27,24 @@ export function parseResult(raw, kind) {
     value = JSON.parse(text);
   } catch {
     if (kind === 'lesson' && !raw.trim().startsWith('{'))
-      return { title: 'Продолжим', text: raw, complete: false };
+      return {
+        title: 'Продолжим',
+        text: raw,
+        complete: false,
+        ...learningFields({}),
+        factCheck: validateFactCheck(null, research?.registry || new SourceRegistry(), research),
+      };
     throw new Error('Модель вернула некорректный формат. Повтори запрос.');
   }
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('Модель вернула некорректный формат. Повтори запрос.');
+  const factCheck = validateFactCheck(
+    value.factCheck,
+    research?.registry || new SourceRegistry(),
+    research,
+    kind === 'plan' ? 'plan' : kind === 'factcheck' ? undefined : 'explanation',
+  );
+  if (kind === 'factcheck') return { text: String(value.text || '').slice(0, 60000), factCheck };
   if (kind === 'plan') {
     if (
       typeof value.title !== 'string' ||
@@ -36,6 +54,8 @@ export function parseResult(raw, kind) {
     )
       throw new Error('План курса не прошёл проверку. Попробуй ещё раз.');
     return {
+      ...learningFields(value),
+      factCheck,
       title: value.title.slice(0, 120),
       summary: String(value.summary || '').slice(0, 3000),
       lessons: value.lessons.map((/** @type {{title: string, goal: string}} */ l) => {
@@ -49,6 +69,8 @@ export function parseResult(raw, kind) {
     throw new Error('Модель вернула пустой ответ.');
   /** @type {import('./types/contracts.d.mts').LessonResult} */
   const result = {
+    ...learningFields(value),
+    factCheck,
     title: String(value.title || 'Продолжим').slice(0, 160),
     text: value.text.slice(0, 60000),
     complete: value.complete === true,
@@ -72,6 +94,12 @@ export function parseResult(raw, kind) {
       options: q.options.map((/** @type {string} */ o) => o.slice(0, 2000)),
       correct: q.correct,
       explanation: q.explanation.slice(0, 6000),
+      factCheck: validateFactCheck(
+        q.factCheck,
+        research?.registry || new SourceRegistry(),
+        research,
+        'quiz',
+      ),
     };
     result.complete = false;
   }
@@ -89,6 +117,7 @@ export async function runTurn({
   onDelta,
   onSession,
   isCancelled,
+  research,
 }) {
   const settings = SettingsManager.inMemory({
     compaction: { enabled: false },
@@ -105,7 +134,9 @@ export async function runTurn({
     noPromptTemplates: true,
     noThemes: true,
     noContextFiles: true,
-    systemPromptOverride: () => system,
+    systemPromptOverride: () =>
+      system +
+      (kind === 'test' ? '' : FACTCHECK_PROMPT + '\nДата запроса: ' + new Date().toISOString()),
   });
   await loader.reload();
   const { session } = await createAgentSession({
@@ -114,8 +145,9 @@ export async function runTurn({
     modelRuntime: runtime,
     model,
     thinkingLevel: 'off',
-    tools: [],
-    noTools: 'all',
+    tools: kind === 'test' ? [] : ['load_skill', 'research_web'],
+    customTools: kind === 'test' ? [] : research?.tools() || [],
+    noTools: 'builtin',
     settingsManager: settings,
     resourceLoader: loader,
     sessionManager: SessionManager.inMemory(cwd),
@@ -124,6 +156,11 @@ export async function runTurn({
     sent = '';
   onSession?.(session);
   session.subscribe((event) => {
+    if (event.type === 'message_start' && event.message.role === 'assistant') {
+      accumulated = '';
+      sent = '';
+      onDelta?.('');
+    }
     if (event.type !== 'message_update' || event.assistantMessageEvent.type !== 'text_delta')
       return;
     accumulated += event.assistantMessageEvent.delta;
@@ -145,11 +182,19 @@ export async function runTurn({
   try {
     if (isCancelled?.()) throw new Error('Запрос остановлен.');
     await session.prompt(prompt, { expandPromptTemplates: false });
+    if (kind === 'factcheck' && research && !research.attempted) {
+      await session.prompt(
+        'Для завершения проверки обязательно вызови research_web с утверждениями из переданного материала. Затем верни итоговый JSON.',
+        { expandPromptTemplates: false },
+      );
+      if (!research.attempted)
+        research.limitation = 'Модель не выполнила обязательную веб-проверку.';
+    }
     const last = session.messages.findLast((m) => m.role === 'assistant');
     if (last?.stopReason === 'error')
       throw new Error(last.errorMessage || 'Провайдер вернул ошибку.');
     if (last?.stopReason === 'aborted') throw new Error('Запрос остановлен.');
-    return parseResult(session.getLastAssistantText() || '', kind);
+    return parseResult(session.getLastAssistantText() || '', kind, research);
   } finally {
     session.dispose();
   }

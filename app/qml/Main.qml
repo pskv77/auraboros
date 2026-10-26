@@ -33,6 +33,12 @@ ApplicationWindow {
     property int topZ: 1
     property string toastText: ""
     property string activeId: ""
+    function lessonsForCourse(courseId) {
+        let course = workspaceState.courses.find(c => c.id === courseId);
+        return course ? (course.lessonOrder || []).map(id => workspaceState.spaces.find(s => s.id
+                                                                                             === id)).filter(
+                            s => s) : [];
+    }
     function redraw() {
         if (edges)
             edges.requestPaint();
@@ -289,6 +295,7 @@ ApplicationWindow {
                 ]
                 delegate: Item {
                     id: navigationEntry
+                    objectName: "navigate-" + modelData.page
                     required property var modelData
                     property bool chosen: root.section === modelData.page || (root.section === "space"
                                                                               && modelData.page
@@ -348,14 +355,14 @@ ApplicationWindow {
                 bottomPadding: 8
             }
             Repeater {
-                model: root.current ? root.workspaceState.spaces.filter(s => s.course
-                                                                             === root.current.course
-                                                                             && !s.sublesson) : []
+                model: root.current ? root.lessonsForCourse(root.current.course) : []
                 delegate: ActionButton {
                     id: courseNavigationEntry
                     required property var modelData
                     width: parent.width
-                    text: root.sidebarCollapsed ? "·" : modelData.title
+                    text: root.sidebarCollapsed ? "·" : (modelData.skipped ? "↷ " : "")
+                                                  + modelData.title
+
                     quiet: true
                     font.pixelSize: 10
                     onClicked: {
@@ -802,7 +809,14 @@ ApplicationWindow {
         }
         LearningPages {
             board: root
-            visible: root.section !== "space"
+            visible: root.section !== "space" && root.section !== "knowledge"
+            anchors.top: tabsBar.bottom
+            anchors.bottom: parent.bottom
+            width: parent.width
+        }
+        KnowledgePage {
+            board: root
+            visible: root.section === "knowledge"
             anchors.top: tabsBar.bottom
             anchors.bottom: parent.bottom
             width: parent.width

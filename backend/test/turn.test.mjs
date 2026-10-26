@@ -31,6 +31,20 @@ test('real Pi SDK streams from a local fixture and has no coding tools', async (
     title: 'Шаг',
     text: 'Настоящий поток через Pi SDK.',
     complete: false,
+    knowledgeDelta: {
+      processedEvents: ['teacher'],
+      concepts: [{ id: 'stream', label: 'Поток', domain: 'Транспорт', aliases: [] }],
+      observations: [
+        {
+          event: 'teacher',
+          concept: 'stream',
+          outcome: 'introduced',
+          reason: 'Объяснение транспорта.',
+          misconception: '',
+        },
+      ],
+      relations: [],
+    },
     quiz: {
       question: 'Что проверяем?',
       options: ['Поток', 'Файлы'],
@@ -126,6 +140,7 @@ test('real Pi SDK streams from a local fixture and has no coding tools', async (
     assert.ok('text' in result && 'quiz' in result && result.quiz);
     assert.equal(result.text, 'Настоящий поток через Pi SDK.');
     assert.equal(result.quiz.correct, 0);
+    assert.deepEqual(result.knowledgeDelta?.processedEvents, ['teacher']);
     assert.ok(deltas.some((text) => text.includes('Поток') || text.includes('поток')));
     assert.ok(requestBody);
     assert.ok(!requestBody.tools || requestBody.tools.length === 0);

@@ -54,9 +54,7 @@ ScrollView {
                       pages.board.section === "builder" ? (pages.plan
                                                            ? "Отредактируй темы и цели. Начнём обучение, когда план тебе подойдёт." :
                                                              "AI предложит план курса. Ты сможешь изменить его перед началом.") :
-                                                          pages.board.section === "knowledge"
-                                                          ? "Граф знаний появится в следующей итерации." :
-                                                            "Открывай уроки, продолжай обсуждения и исследуй суб-уроки."
+                                                          "Открывай уроки, продолжай обсуждения и исследуй суб-уроки."
             color: "#858585"
             font.pixelSize: 13
             wrapMode: Text.WordWrap
@@ -233,6 +231,25 @@ ScrollView {
             color: "#c2c2c2"
             font.pixelSize: 12
         }
+        ActionButton {
+            objectName: "check-web-access"
+            visible: pages.board.section === "settings"
+            text: "Проверить веб-доступ ↗"
+            enabled: ai.data.connected && !ai.data.busy
+            onClicked: ai.testWeb()
+        }
+        Text {
+            font.family: workspace.font
+            visible: pages.board.section === "settings"
+            Layout.fillWidth: true
+            text: ai.data.webAccess.available === true
+                  ? "✓ Поиск и чтение источников подтверждены для выбранной модели." :
+                    "Веб-доступ не подтверждён. " + (ai.data.webAccess.limitation
+                                                     || "Проверяется отдельно от обычного ответа модели.")
+            color: "#999999"
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+        }
         Text {
             font.family: workspace.font
             visible: pages.board.section === "settings"
@@ -279,18 +296,54 @@ ScrollView {
                     wrapMode: Text.WordWrap
                     lineHeight: 1.4
                 }
+                Text {
+                    font.family: workspace.font
+                    visible: !!courseEntry.modelData.adaptationReason
+                    Layout.fillWidth: true
+                    text: "МАРШРУТ ОБНОВЛЁН\n" + (courseEntry.modelData.adaptationReason || "")
+                    textFormat: Text.PlainText
+                    color: "#9b9b9b"
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                }
+                FactCheckPanel {
+                    Layout.fillWidth: true
+                    records: courseEntry.modelData.factCheck ? [
+                                                                   {
+                                                                       result: courseEntry.modelData.factCheck
+                                                                   }
+                                                               ] : []
+                    stale: courseEntry.modelData.factCheckStale === true
+                }
                 Repeater {
-                    model: pages.workspaceState.spaces.filter(s => s.course
-                                                                   === courseEntry.modelData.id &&
-                                                                   !s.sublesson)
-                    delegate: ActionButton {
+                    model: pages.board.lessonsForCourse(courseEntry.modelData.id)
+                    delegate: ColumnLayout {
                         id: lessonLink
                         required property var modelData
-                        text: (modelData.completed ? "✓ " : "· ") + modelData.title + " ↗"
-                        leftPadding: 0
-                        onClicked: {
-                            workspace.activate(modelData.id);
-                            pages.board.section = "space";
+                        Layout.fillWidth: true
+                        spacing: 3
+                        ActionButton {
+                            Layout.fillWidth: true
+                            text: (lessonLink.modelData.completed ? "✓ " :
+                                                                    lessonLink.modelData.skipped
+                                                                    ? "↷ " : "· ")
+                                  + lessonLink.modelData.title + " ↗"
+                            leftPadding: 0
+                            onClicked: {
+                                workspace.activate(lessonLink.modelData.id);
+                                pages.board.section = "space";
+                            }
+                        }
+                        Text {
+                            font.family: workspace.font
+                            Layout.fillWidth: true
+                            visible: !!lessonLink.modelData.adaptationReason
+                            text: (lessonLink.modelData.skipped ? "Пропущен: " : "") + (
+                                      lessonLink.modelData.adaptationReason || "")
+                            textFormat: Text.PlainText
+                            color: "#777777"
+                            font.pixelSize: 10
+                            wrapMode: Text.WordWrap
                         }
                     }
                 }
@@ -448,6 +501,16 @@ ScrollView {
             primary: true
             enabled: !ai.data.busy
             onClicked: ai.acceptPlan()
+        }
+        FactCheckPanel {
+            visible: pages.board.section === "builder" && !!pages.plan
+            Layout.fillWidth: true
+            records: pages.plan && pages.plan.factCheck ? [
+                                                              {
+                                                                  result: pages.plan.factCheck
+                                                              }
+                                                          ] : []
+            stale: !!pages.plan && pages.plan.factCheckStale === true
         }
         Item {
             height: 40

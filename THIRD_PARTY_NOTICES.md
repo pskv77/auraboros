@@ -10,6 +10,11 @@ AI runtime components:
   https://github.com/earendil-works/pi-claude-code ; transformed JS with original license in `_internal/backend/vendor/pi-claude-code`.
 - Official Claude Code 2.1.309, distributed unmodified under Anthropic's terms:
   https://code.claude.com/docs/en/legal-and-compliance ; original notice in `_internal/backend/node_modules/@anthropic-ai/claude-code`.
+- Official OpenAI Codex 0.164.0 (Apache-2.0), including the Windows x64 platform runtime:
+  https://github.com/openai/codex ; license in `_internal/licenses/Apache-2.0.txt`.
+- Mozilla Readability 0.6.0 (Apache-2.0): https://github.com/mozilla/readability ; original notice in its npm package directory and license in `_internal/licenses/Apache-2.0.txt`.
+- jsdom 30.1.3 (MIT): https://github.com/jsdom/jsdom ; license in its npm package directory.
+- TypeBox 1.4.3 (MIT): https://github.com/sinclairzx81/typebox ; license in its npm package directory.
 - Dependency licenses are preserved in their respective npm package directories.
 
 Bundled JetBrainsMono Nerd Font (Regular and Bold), Nerd Fonts v3.4.0:

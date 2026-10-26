@@ -128,3 +128,6 @@ from the shipped backend. Distribute the entire `dist/Auraboros` folder, includi
 OAuth/browser login, subscription limits, and real provider/model access require
 manual checks in the app with an intentionally selected profile. Fixture tests
 and the unauthenticated smoke check do not establish those results.
+
+See [Web verification](FACTCHECK.md) for research isolation, evidence validation,
+the v2 state migration, provider integration limits, and the manual account check.

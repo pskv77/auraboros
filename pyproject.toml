@@ -1,0 +1,81 @@
+[project]
+name = "auraboros"
+version = "0.0.1"
+description = "Local-first desktop learning workspace"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["PySide6-Essentials==6.12.0"]
+
+[dependency-groups]
+build = ["PyInstaller==6.22.3"]
+dev = [
+  "commitizen>=4.19.3",
+  "poethepoet>=0.49.0",
+  "pre-commit>=4.7.0",
+  "pre-commit-hooks>=6.0.0",
+  "pyrefly>=1.4.0",
+  "pytest>=9.1.1",
+  "ruff>=0.17.2",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["backend", "build", "dist", "smoke-output", ".cache"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "SIM", "RUF"]
+# Product text and prompts intentionally contain Russian characters.
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.format]
+line-ending = "lf"
+
+[tool.pyrefly]
+project-includes = ["app/**/*.py", "test/**/*.py", "scripts/**/*.py"]
+search-path = ["app", "test"]
+python-version = "3.12"
+python-platform = "win32"
+check-unannotated-defs = true
+
+[tool.pytest.ini_options]
+testpaths = ["test"]
+pythonpath = ["app", "test"]
+addopts = "--strict-config --strict-markers -ra"
+
+[tool.commitizen]
+name = "cz_conventional_commits"
+
+[tool.poe]
+executor = "simple"
+
+[tool.poe.tasks]
+run = "python app/main.py"
+"format:python" = "ruff format ."
+"format:js" = "python scripts/dx.py js format"
+"format:qml" = "python scripts/dx.py qml format"
+format = ["format:python", "format:js", "format:qml"]
+"format:check:python" = "ruff format --check ."
+"format:check:js" = "python scripts/dx.py js format:check"
+"format:check:qml" = "python scripts/dx.py qml format:check"
+"format:check" = ["format:check:python", "format:check:js", "format:check:qml"]
+"lint:python" = "ruff check ."
+"lint:js" = "python scripts/dx.py js lint"
+"lint:qml" = "python scripts/dx.py qml lint"
+lint = ["lint:python", "lint:js", "lint:qml"]
+"lint:fix:python" = "ruff check --fix ."
+"lint:fix:js" = "python scripts/dx.py js lint:fix"
+"lint:fix" = ["lint:fix:python", "lint:fix:js"]
+"typecheck:python" = "pyrefly check"
+"typecheck:js" = "python scripts/dx.py js typecheck"
+typecheck = ["typecheck:python", "typecheck:js"]
+"test:python" = "pytest"
+"test:js" = "python scripts/dx.py js test"
+test = ["test:python", "test:js"]
+check = ["format:check", "lint", "typecheck", "test"]
+"hooks:install" = "pre-commit install --hook-type pre-commit --hook-type pre-push --hook-type commit-msg"
+"prepare:runtime" = "python scripts/dx.py js prepare:runtime"
+build = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1"

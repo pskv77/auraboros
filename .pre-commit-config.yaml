@@ -1,0 +1,78 @@
+default_install_hook_types: [pre-commit, pre-push, commit-msg]
+default_stages: [pre-commit]
+
+repos:
+  - repo: local
+    hooks:
+      - id: hygiene
+        name: whitespace and merge conflicts
+        language: system
+        entry: uv run --locked python scripts/dx.py hygiene
+        exclude: ^(licenses/|THIRD_PARTY_NOTICES\.md$|backend/package-lock\.json$|uv\.lock$)
+        types: [text]
+      - id: check-yaml
+        name: validate YAML
+        language: system
+        entry: uv run --locked check-yaml
+        types: [yaml]
+      - id: check-json
+        name: validate JSON
+        language: system
+        entry: uv run --locked check-json
+        types: [json]
+      - id: check-toml
+        name: validate TOML
+        language: system
+        entry: uv run --locked check-toml
+        types: [toml]
+      - id: ruff-check
+        name: Ruff lint
+        language: system
+        entry: uv run --locked ruff check --fix --exit-non-zero-on-fix
+        types_or: [python, pyi]
+        require_serial: true
+      - id: ruff-format
+        name: Ruff format
+        language: system
+        entry: uv run --locked ruff format
+        types_or: [python, pyi]
+        require_serial: true
+      - id: oxlint
+        name: Oxlint
+        language: system
+        entry: uv run --locked python scripts/dx.py js lint:fix
+        files: ^backend/.*\.mjs$
+        exclude: ^backend/(vendor|bin|node_modules)/
+        require_serial: true
+      - id: oxfmt
+        name: Oxfmt
+        language: system
+        entry: uv run --locked python scripts/dx.py js format
+        files: \.(mjs|mts|js|ts|json|jsonc|md|yaml|yml|toml)$
+        exclude: ^(licenses/|THIRD_PARTY_NOTICES\.md$|backend/(vendor|bin|node_modules)/|backend/package-lock\.json$|uv\.lock$)
+        require_serial: true
+      - id: qml-format
+        name: QML format
+        language: system
+        entry: uv run --locked python scripts/dx.py qml format
+        files: ^app/qml/.*\.qml$
+        require_serial: true
+      - id: qml-lint
+        name: QML lint
+        language: system
+        entry: uv run --locked python scripts/dx.py qml lint
+        files: ^app/qml/.*\.qml$
+        require_serial: true
+      - id: full-check
+        name: full repository checks
+        language: system
+        entry: uv run --locked poe check
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true
+        require_serial: true
+      - id: conventional-commits
+        name: Conventional Commits
+        language: system
+        entry: uv run --locked cz check --allow-abort --commit-msg-file
+        stages: [commit-msg]

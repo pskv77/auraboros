@@ -15,6 +15,7 @@ Button {
     font.weight: Font.Normal
     contentItem: Text {
         text: control.text
+        textFormat: Text.PlainText
         font: control.font
         elide: Text.ElideRight
         color: !control.enabled ? "#414141" : control.primary ? "#090909" : control.hovered

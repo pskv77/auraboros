@@ -178,6 +178,16 @@ Rectangle {
             visible: card.node.kind === "quiz"
             Layout.fillWidth: true
             spacing: 3
+            Text {
+                font.family: workspace.font
+                Layout.fillWidth: true
+                visible: card.node.graded === false
+                text: "Достоверность задания оспорена. Ответ сохраняется без оценки освоения."
+                textFormat: Text.PlainText
+                color: "#c1a078"
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+            }
             Repeater {
                 model: card.node.options || []
                 delegate: Rectangle {
@@ -213,6 +223,7 @@ Rectangle {
                         y: 13
                         width: parent.width - 40
                         text: quizOption.modelData
+                        textFormat: Text.PlainText
                         color: card.node.answer === quizOption.index ? "#eeeeee" : "#a4a4a4"
                         font.pixelSize: 13
                         wrapMode: Text.WordWrap
@@ -239,14 +250,16 @@ Rectangle {
                 font.family: workspace.font
                 Layout.fillWidth: true
                 visible: card.node.answer !== undefined && card.node.answer !== -1
-                text: (card.node.answer === card.node.correct ? "✓ Верно. " : (card.node.answer ===
-                                                                               -2 ? "Разберёмся вместе. " :
-                                                                                    "× Есть над чем подумать. ")
-                                                                + "Правильный ответ: " + (
-                                                                    card.node.options
-                                                                    || [])[card.node.correct]
-                                                                + ". ") + (card.node.explanation
-                                                                           || "")
+                text: card.node.graded === false ? "Ответ сохранён без оценки. " + (
+                                                       card.node.explanation || "") : (
+                                                       card.node.answer === card.node.correct
+                                                       ? "✓ Верно. " : (card.node.answer === -2
+                                                                        ? "Разберёмся вместе. " :
+                                                                          "× Есть над чем подумать. ")
+                                                         + "Правильный ответ: " + (
+                                                             card.node.options
+                                                             || [])[card.node.correct] + ". ") + (
+                                                       card.node.explanation || "")
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 color: "#cccccc"
@@ -286,6 +299,26 @@ Rectangle {
                     input.forceActiveFocus();
                 }
             }
+        }
+        FactCheckPanel {
+            objectName: "factcheck-" + card.node.id
+            Layout.fillWidth: true
+            visible: (card.node.kind === "ai" || card.node.kind === "complete" || (card.node.kind === "quiz"
+                                                                                   && card.node.answer
+                                                                                   !== -1))
+                     && card.node.status !== "streaming"
+            records: visible ? card.node.factChecks || [] : []
+        }
+        ActionButton {
+            objectName: "check-" + card.node.id
+            visible: (card.node.kind === "ai" || card.node.kind === "complete" || (card.node.kind === "quiz"
+                                                                                   && card.node.answer
+                                                                                   !== -1))
+                     && card.node.status !== "streaming"
+            text: "Проверить"
+            quiet: true
+            enabled: !ai.data.busy && !!card.node.text
+            onClicked: ai.factCheck(card.node.id)
         }
         ColumnLayout {
             Layout.fillWidth: true

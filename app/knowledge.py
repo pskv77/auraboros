@@ -16,6 +16,7 @@ from contracts import (
     Space,
     State,
 )
+from factcheck import quiz_graded, reliability
 
 GRAPH_ERROR = "Граф знаний не обновлён. Действия сохранены для следующего запроса в этой ветке."
 COURSE_ERROR = "Изменения программы не прошли проверку. Текущий маршрут сохранён."
@@ -27,7 +28,7 @@ def normalize(value: str) -> str:
 
 def migrate(state: State) -> None:
     """Extend the existing JSON without deriving evidence from historical content."""
-    if state.get("schemaVersion", 0) > 1:
+    if state.get("schemaVersion", 0) > 2:
         raise ValueError("Эти данные созданы более новой версией Auraboros.")
     state.setdefault(
         "knowledge",
@@ -55,7 +56,11 @@ def migrate(state: State) -> None:
         space.setdefault("skipped", False)
         for node in space["nodes"]:
             node.setdefault("revision", 1)
-    state["schemaVersion"] = 1
+            node.setdefault("reliability", reliability(node))
+        for node in space["nodes"]:
+            if node["kind"] == "quiz":
+                node["graded"] = quiz_graded(space["nodes"], node)
+    state["schemaVersion"] = 2
 
 
 def ordered_lessons(state: State, course_id: str) -> list[Space]:
@@ -189,7 +194,14 @@ class Knowledge:
                     if latest
                     else (evidence[-1]["reason"] if evidence else ""),
                     misconception=latest["misconception"] if latest and status == "gap" else "",
-                    evidenceEvents=[latest["event"]] if latest else [],
+                    evidenceEvents=[latest["event"]]
+                    if latest
+                    and self.evidence_reliability(events[latest["event"]])
+                    not in ("refuted", "disputed", "insufficient")
+                    else [],
+                    reliability=self.evidence_reliability(events[(latest or evidence[-1])["event"]])
+                    if evidence
+                    else "unchecked",
                     courses=sorted({events[o["event"]]["course"] for o in evidence} - {""}),
                     evidence=sources,
                 )
@@ -202,6 +214,46 @@ class Knowledge:
             error=self.data["error"],
             camera=self.data["camera"],
         )
+
+    def evidence_reliability(self, event: LearningEvent) -> str:
+        space = next((s for s in self.state["spaces"] if s["id"] == event["space"]), None)
+        if not space:
+            return "unchecked"
+        nodes = {n["id"]: n for n in space["nodes"]}
+        current = event["node"]
+        seen: set[str] = set()
+        result = "unchecked"
+        while current in nodes and current not in seen:
+            seen.add(current)
+            status = reliability(nodes[current])
+            if status in ("refuted", "disputed", "insufficient"):
+                return status
+            if status == "confirmed":
+                result = status
+            current = nodes[current]["parent"]
+        return result
+
+    def reconcile_reliability(self) -> None:
+        events = {e["id"]: e for e in self.data["events"] if e["state"] != "invalid"}
+        for space in self.state["spaces"]:
+            for node in space["nodes"]:
+                if node["kind"] == "quiz":
+                    node["graded"] = quiz_graded(space["nodes"], node)
+            if (
+                space.get("skipped")
+                and not started(space)
+                and any(
+                    e in events
+                    and self.evidence_reliability(events[e])
+                    in ("refuted", "disputed", "insufficient")
+                    for e in space.get("skippedBy", [])
+                )
+            ):
+                space.update(
+                    skipped=False,
+                    skippedBy=[],
+                    adaptationReason="Достоверность основания пропуска оспорена.",
+                )
 
     def request(
         self,
@@ -275,6 +327,7 @@ class Knowledge:
                     "reason",
                     "misconception",
                     "evidenceEvents",
+                    "reliability",
                 )
             }
             for c in sorted(view["concepts"], key=rank)
@@ -379,6 +432,8 @@ class Knowledge:
             if outcome in ("demonstrated", "gap"):
                 if event["kind"] not in ("message", "quiz"):
                     raise ValueError(GRAPH_ERROR)
+                if event["kind"] == "quiz" and event["payload"].get("outcome") == "ungraded":
+                    raise ValueError(GRAPH_ERROR)
                 if event["kind"] == "quiz" and (
                     (outcome == "demonstrated") != (event["payload"]["outcome"] == "correct")
                 ):
@@ -468,7 +523,12 @@ class Knowledge:
             if c["status"] == "demonstrated"
             for event in c["evidenceEvents"]
         }
-        if skips and not set(evidence) & demonstrated:
+        reliable = {
+            e["id"]
+            for e in self.data["events"]
+            if self.evidence_reliability(e) not in ("refuted", "disputed", "insufficient")
+        }
+        if skips and (not set(evidence) & demonstrated or not set(evidence) <= reliable):
             raise ValueError(COURSE_ERROR)
         new_spaces: list[Space] = []
         refs = {sid: sid for sid in future}

@@ -9,10 +9,11 @@ try {
     if (-not $auraborosStage.StartsWith($auraborosWorkspace, [StringComparison]::OrdinalIgnoreCase)) { throw 'Backend staging path escaped the workspace' }
     if (Test-Path -LiteralPath $auraborosStage) { Remove-Item -LiteralPath $auraborosStage -Recurse -Force }
     New-Item -ItemType Directory -Path $auraborosStage -Force | Out-Null
-    foreach ($auraborosFile in @('bridge.mjs', 'turn.mjs', 'learning.mjs', 'prepare.mjs', 'package.json', 'package-lock.json', '.npmrc')) {
+    foreach ($auraborosFile in @('bridge.mjs', 'turn.mjs', 'learning.mjs', 'factcheck.mjs', 'research.mjs', 'research-process.mjs', 'research-providers.mjs', 'web-reader.mjs', 'web-extract.mjs', 'prepare.mjs', 'package.json', 'package-lock.json', '.npmrc')) {
         Copy-Item -LiteralPath (Join-Path $auraborosBackend $auraborosFile) -Destination $auraborosStage
     }
     Copy-Item -LiteralPath (Join-Path $auraborosBackend 'types') -Destination $auraborosStage -Recurse
+    Copy-Item -LiteralPath (Join-Path $auraborosBackend 'skills') -Destination $auraborosStage -Recurse
     Push-Location $auraborosStage
     try {
         & npm.cmd ci --omit=dev --no-audit --no-fund --cache (Join-Path $PSScriptRoot '.cache\npm')

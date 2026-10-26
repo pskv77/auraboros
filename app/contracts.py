@@ -12,6 +12,48 @@ class Camera(TypedDict):
     zoom: float
 
 
+class Source(TypedDict):
+    id: str
+    url: str
+    title: str
+    retrievedAt: str
+    contentHash: str
+    excerpts: list[str]
+
+
+class Citation(TypedDict):
+    source: str
+    quote: str
+
+
+class Claim(TypedDict):
+    id: str
+    text: str
+    target: Literal["explanation", "quiz", "plan"]
+    verdict: Literal["confirmed", "refuted", "disputed", "insufficient"]
+    explanation: str
+    citations: list[Citation]
+
+
+class FactCheckResult(TypedDict):
+    checkedAt: str
+    status: Literal["unchecked", "complete", "partial", "error"]
+    sources: list[Source]
+    claims: list[Claim]
+    limitation: str
+
+
+class FactCheckRecord(TypedDict):
+    id: str
+    space: str
+    node: str
+    revision: int
+    contentHash: str
+    provider: str
+    model: str
+    result: FactCheckResult
+
+
 class Node(TypedDict):
     id: str
     parent: str
@@ -27,6 +69,9 @@ class Node(TypedDict):
     answer: NotRequired[int]
     explanation: NotRequired[str]
     revision: NotRequired[int]
+    factChecks: NotRequired[list[FactCheckRecord]]
+    reliability: NotRequired[str]
+    graded: NotRequired[bool]
 
 
 class Course(TypedDict):
@@ -38,6 +83,8 @@ class Course(TypedDict):
     type: NotRequired[str]
     lessonOrder: NotRequired[list[str]]
     adaptationReason: NotRequired[str]
+    factCheck: NotRequired[FactCheckResult]
+    factCheckStale: NotRequired[bool]
 
 
 class Space(TypedDict):
@@ -78,6 +125,8 @@ class Plan(TypedDict):
     type: str
     lessons: list[Lesson]
     knowledgeScope: NotRequired[str]
+    factCheck: NotRequired[FactCheckResult]
+    factCheckStale: NotRequired[bool]
 
 
 class Concept(TypedDict):
@@ -138,6 +187,7 @@ class State(TypedDict):
     appearance: NotRequired[Appearance]
     verified: NotRequired[list[str]]
     connections: NotRequired[dict[str, bool]]
+    webAccess: NotRequired[JsonObject]
     draftPlan: NotRequired[Plan]
     schemaVersion: NotRequired[int]
     knowledge: NotRequired[KnowledgeState]

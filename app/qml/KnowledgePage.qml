@@ -353,6 +353,23 @@ Item {
             Text {
                 font.family: workspace.font
                 Layout.fillWidth: true
+                visible: !!page.selected
+                text: "Достоверность материала: " + (page.selected ? ({
+                                                                          confirmed:
+                                                                          "подтверждена источниками",
+                                                                          refuted: "опровергнута",
+                                                                          disputed: "спорная",
+                                                                          insufficient:
+                                                                          "недостаточно данных"
+                                                                      }[page.selected.reliability]
+                                                                      || "не проверена") : "")
+                color: "#c1a078"
+                font.pixelSize: 11
+                wrapMode: Text.WordWrap
+            }
+            Text {
+                font.family: workspace.font
+                Layout.fillWidth: true
                 visible: !!page.selected && !!page.selected.misconception
                 text: page.selected ? "ПРОБЕЛ\n" + page.selected.misconception : ""
                 textFormat: Text.PlainText

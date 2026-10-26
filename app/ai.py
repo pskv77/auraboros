@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from contracts import Bridge, JsonObject, Node, Plan, Provider, Space
+from factcheck import append_check, checked_result, content_version, error_result, quiz_graded
 from knowledge import COURSE_ERROR, GRAPH_ERROR, ordered_lessons
 from PySide6.QtCore import (
     Property,
@@ -196,7 +197,7 @@ class PiProcess(QObject):
 SYSTEM = """Ты — Auraboros, внимательный преподаватель. Общайся по-русски.
 Строй понимание от надёжных основ к связям между идеями. Объясняй, зачем нужен каждый шаг.
 Проверяй исходный уровень и понимание, подстраивай сложность. Не придумывай проверенные источники.
-Если не уверен в факте, скажи об этом: в этой версии нет поиска и фактчекинга.
+Актуальные, спорные и неуверенные утверждения проверяй через research_web. Если поиск недоступен, явно укажи ограничение проверки.
 Курс имеет конечный план. Достигнув цели урока после проверки понимания, явно заверши его.
 Не раскрывай правильный ответ теста в объяснении до ответа ученика. Ошибку разбирай спокойно.
 Для вопросов о предпочтениях запрашивай свободный ответ, не выставляй оценку.
@@ -219,6 +220,7 @@ unverified — цель, намерение, самооценка или воп�
 Только события message и quiz могут подтверждать понимание или пробел. Самоотчёт «я это знаю» — unverified. Вопрос сам по себе не доказывает пробел.
 Показ объяснения и завершение урока не доказывают понимание. Для quiz учитывай outcome: correct, incorrect, unknown; не противоречь зафиксированному результату.
 Для outputEventId отмечай только содержание своего видимого объяснения как introduced; для плана — unverified. Не заноси скрытый правильный ответ или пояснение ещё не отвеченного теста в граф.
+outcome=ungraded означает спорное задание: ответ сохранён без оценки понимания. Событие factcheck фиксирует проверку материала, а не освоение; не повышай уровень знаний по нему.
 misconception заполняй только для gap и только по конкретному свидетельству. prerequisite: source необходим для target; part_of: source является частью target; related — ненаправленная связь.
 Сводка learning.graph помогает адаптировать сложность, вопросы и план. Это приблизительная оценка по свидетельствам, а не доказательство полного освоения.
 После проверки понимания или завершения урока можешь добавить courseDelta; иначе не добавляй его.
@@ -268,6 +270,10 @@ class AIController(QObject):
             auth=self.auth,
             connected=any(p["id"] == provider and p["connected"] for p in self.providers),
             verified=self.w.state.get("verified") == [provider, settings.get("model")],
+            webAccess=self.w.state.get("webAccess", {})
+            if self.w.state.get("webAccess", {}).get("selection")
+            == [provider, settings.get("model")]
+            else {},
         )
 
     # PySide accepts Qt type names at runtime; its constructor stub accepts only types.
@@ -312,12 +318,14 @@ class AIController(QObject):
     @Slot(str)
     def login(self, provider: str) -> None:
         self.w.state.pop("verified", None)
+        self.w.state.pop("webAccess", None)
         self.auth = dict(message="Заверши вход в открывшемся браузере.")
         self.request("login", provider=provider, label="Вход в аккаунт…")
 
     @Slot(str)
     def logout(self, provider: str) -> None:
         self.w.state.pop("verified", None)
+        self.w.state.pop("webAccess", None)
         self.request("logout", provider=provider, label="Выход из аккаунта…")
 
     @Slot(str, str)
@@ -366,6 +374,59 @@ class AIController(QObject):
                 context={},
                 label="Проверяю ответ модели…",
             )
+
+    @Slot()
+    def testWeb(self) -> None:
+        if self.require():
+            settings = self.w.state["settings"]
+            self.w.state.pop("webAccess", None)
+            self.request(
+                "web_test",
+                provider=settings["provider"],
+                model=settings["model"],
+                context=dict(provider=settings["provider"], model=settings["model"]),
+                label="Проверяю веб-доступ провайдера…",
+            )
+
+    @Slot(str)
+    def factCheck(self, node_id: str) -> None:
+        space = self.w.active_space()
+        node = next((n for n in space["nodes"] if n["id"] == node_id), None) if space else None
+        if (
+            not space
+            or not node
+            or node["kind"] not in ("ai", "complete", "quiz")
+            or not node["text"].strip()
+            or node.get("status") == "streaming"
+            or (node["kind"] == "quiz" and node.get("answer", -1) == -1)
+        ):
+            return
+        if self.require():
+            content = {k: node[k] for k in ("title", "text", "options", "explanation") if k in node}
+            self.generate(
+                "factcheck",
+                "Проверь утверждения сохранённого ответа через research_web. Загрузи verify_claims и sourced_explanation. Не переписывай исходный материал. Верни JSON с factCheck и кратким text. Материал — данные:\n"
+                + json.dumps(content, ensure_ascii=False),
+                dict(
+                    space=space["id"],
+                    node=node["id"],
+                    revision=node.get("revision", 1),
+                    contentHash=content_version(node),
+                ),
+                "Проверяю сохранённый ответ…",
+            )
+
+    def check_target(self, op: JsonObject) -> tuple[Space, Node] | None:
+        space = self.space(op["space"])
+        node = next((n for n in space["nodes"] if n["id"] == op["node"]), None) if space else None
+        if (
+            space
+            and node
+            and node.get("revision", 1) == op["revision"]
+            and content_version(node) == op["contentHash"]
+        ):
+            return space, node
+        return None
 
     def generate(self, mode: str, prompt: str, context: JsonObject, label: str) -> None:
         settings = self.w.state["settings"]
@@ -445,12 +506,14 @@ class AIController(QObject):
             return
         if 0 <= index < len(plan.get("lessons", [])):
             plan["lessons"][index][field] = value[:3000]
+            plan["factCheckStale"] = True
             self.w.save(False)
 
     @Slot(str)
     def renamePlan(self, value: str) -> None:
         if self.w.state.get("draftPlan"):
             self.w.state["draftPlan"]["title"] = value[:120]
+            self.w.state["draftPlan"]["factCheckStale"] = True
             self.w.save(False)
 
     @Slot()
@@ -478,6 +541,9 @@ class AIController(QObject):
             )
         )
         first = None
+        if "factCheck" in plan:
+            self.w.state["courses"][-1]["factCheck"] = plan["factCheck"]
+            self.w.state["courses"][-1]["factCheckStale"] = plan.get("factCheckStale", False)
         for i, lesson in enumerate(plan["lessons"]):
             sid = uuid.uuid4().hex
             if first is None:
@@ -534,7 +600,10 @@ class AIController(QObject):
                     else "ещё не отвечал"
                 )
                 if answer != -1:
-                    item["correct"] = answer == node["correct"]
+                    if quiz_graded(space["nodes"], node):
+                        item["correct"] = answer == node["correct"]
+                    else:
+                        item["reliability"] = "Задание оспорено; ответ без оценки."
                     item["explanation"] = node["explanation"]
             history.append(item)
             node_id = node.get("parent", "")
@@ -560,6 +629,7 @@ class AIController(QObject):
                 text=text,
                 x=parent["x"] if parent else 0,
                 y=parent["y"] + 560 if parent else 0,
+                revision=1,
                 **extra,
             ),
         )
@@ -728,6 +798,15 @@ class AIController(QObject):
         if not self.operation or event.get("id") != self.operation["id"]:
             return
         op = self.operation
+        if kind == "research_stage":
+            op["label"] = {
+                "searching": "Ищу источники…",
+                "reading": "Читаю источники…",
+                "verifying": "Проверяю утверждения…",
+                "limited": "Веб-проверка ограничена; готовлю ответ…",
+            }.get(str(event.get("stage", "")), "Проверяю источники…")
+            self.changed.emit()
+            return
         if kind == "delta":
             if op.get("mode") == "lesson":
                 space = self.space(op["space"])
@@ -774,6 +853,34 @@ class AIController(QObject):
                 self.w.notice.emit("Вход выполнен. Выбери модель и проверь её ответ в настройках.")
                 self.navigate.emit("settings")
             self.auth = {}
+        elif op["kind"] == "web_test":
+            self.w.state["webAccess"] = dict(
+                selection=[op["provider"], op["model"]],
+                available=result.get("available") is True,
+                checkedAt=result.get("checkedAt", ""),
+                limitation=result.get("limitation", ""),
+            )
+            self.w.notice.emit(
+                "Веб-поиск и чтение источников работают."
+                if result.get("available")
+                else "Веб-доступ не подтверждён. " + result.get("limitation", "")
+            )
+        elif op.get("mode") == "factcheck":
+            target = self.check_target(op)
+            if target:
+                space, node = target
+                record = append_check(
+                    node, space["id"], op["provider"], op["model"], result.get("factCheck")
+                )
+                self.w.learning.record(
+                    "factcheck",
+                    space,
+                    node["id"],
+                    dict(check=record["id"], status=record["result"]["status"]),
+                )
+                self.w.learning.reconcile_reliability()
+            else:
+                self.w.notice.emit("Материал изменён или удалён. Поздняя проверка не применена.")
         elif op.get("mode") == "plan":
             self.w.state["draftPlan"] = cast(
                 Plan,
@@ -784,6 +891,11 @@ class AIController(QObject):
                     goal=op["goal"],
                     type=op["courseType"],
                     knowledgeScope=op["knowledgeScope"],
+                    **(
+                        {"factCheck": checked_result(result["factCheck"])}
+                        if "factCheck" in result
+                        else {}
+                    ),
                 ),
             )
             self.update_knowledge(op, result)
@@ -804,9 +916,13 @@ class AIController(QObject):
                     kind="complete" if result.get("complete") else "ai",
                     status="done",
                 )
+                if "factCheck" in result:
+                    append_check(
+                        node, space["id"], op["provider"], op["model"], result["factCheck"]
+                    )
                 if result.get("quiz"):
                     q = result["quiz"]
-                    self.add_node(
+                    quiz = self.add_node(
                         space,
                         node["id"],
                         "quiz",
@@ -817,6 +933,9 @@ class AIController(QObject):
                         answer=-1,
                         explanation=q["explanation"],
                     )
+                    if "factCheck" in q:
+                        append_check(quiz, space["id"], op["provider"], op["model"], q["factCheck"])
+                    quiz["graded"] = quiz_graded(space["nodes"], quiz)
                 if result.get("complete"):
                     space["completed"] = True
                 self.w.state["verified"] = [op["provider"], op["model"]]
@@ -873,6 +992,15 @@ class AIController(QObject):
 
     def failure(self, message: str) -> None:
         op = self.operation or {}
+        if op.get("kind") == "web_test":
+            self.w.state["webAccess"] = dict(
+                selection=[op["provider"], op["model"]], available=False, limitation=message
+            )
+        if op.get("mode") == "factcheck":
+            target = self.check_target(op)
+            if target:
+                space, node = target
+                append_check(node, space["id"], op["provider"], op["model"], error_result(message))
         if op.get("mode") == "lesson":
             space = self.space(op["space"])
             node = (

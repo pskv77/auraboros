@@ -1,6 +1,7 @@
 """Auraboros local-first learning workspace powered by Pi."""
 
 import argparse
+import ipaddress
 import json
 import math
 import os
@@ -9,14 +10,16 @@ import sys
 import uuid
 from pathlib import Path
 from typing import cast
+from urllib.parse import urlsplit
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
 from ai import AIController
 from contracts import Course, JsonObject, LearningEvent, Node, Space, State
+from factcheck import quiz_graded
 from knowledge import Knowledge, migrate
 from PySide6.QtCore import Property, QObject, QStandardPaths, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QGuiApplication
+from PySide6.QtGui import QDesktopServices, QFont, QFontDatabase, QFontInfo, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 
@@ -204,6 +207,43 @@ class Workspace(QObject):
     def active_space(self) -> Space | None:
         return next((s for s in self.state["spaces"] if s["id"] == self.state["active"]), None)
 
+    @Slot(str)
+    def openSource(self, url: str) -> None:
+        checks = [
+            c["result"]
+            for s in self.state["spaces"]
+            for n in s["nodes"]
+            if n["kind"] != "quiz" or n.get("answer", -1) != -1
+            for c in n.get("factChecks", [])
+        ]
+        checks.extend(c["factCheck"] for c in self.state["courses"] if "factCheck" in c)
+        plan = self.state.get("draftPlan")
+        if plan and "factCheck" in plan:
+            checks.append(plan["factCheck"])
+        if not any(source["url"] == url for check in checks for source in check["sources"]):
+            return
+        try:
+            parsed = urlsplit(url)
+            hostname = parsed.hostname or ""
+            if (
+                parsed.scheme not in ("http", "https")
+                or not hostname
+                or parsed.username
+                or parsed.password
+                or hostname == "localhost"
+                or hostname.endswith((".local", ".localhost"))
+            ):
+                return
+            try:
+                if not ipaddress.ip_address(hostname).is_global:
+                    return
+            except ValueError:
+                if "." not in hostname:
+                    return
+            QDesktopServices.openUrl(QUrl(url))
+        except ValueError:
+            return
+
     def save(self, notify: bool = True) -> None:
         self.timer.start(200)
         if notify:
@@ -370,6 +410,7 @@ class Workspace(QObject):
                 and (answer == -2 or 0 <= answer < len(node["options"]))
             ):
                 node["answer"] = answer
+                ungraded = not quiz_graded(space["nodes"], node) if space else False
                 self.record_learning(
                     "quiz",
                     space,
@@ -377,7 +418,9 @@ class Workspace(QObject):
                     dict(
                         question=node["text"],
                         answer="Не знаю" if answer == -2 else node["options"][answer],
-                        outcome="unknown"
+                        outcome="ungraded"
+                        if ungraded
+                        else "unknown"
                         if answer == -2
                         else "correct"
                         if answer == node["correct"]

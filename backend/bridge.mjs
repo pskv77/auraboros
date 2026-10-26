@@ -8,6 +8,8 @@ import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { createClaudeCodeProvider } from './vendor/pi-claude-code/provider.mjs';
 import { getClaudeStatus } from './vendor/pi-claude-code/claude-cli.mjs';
 import { runTurn } from './turn.mjs';
+import { Research } from './research.mjs';
+import { providerSearch } from './research-providers.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const profile = process.argv[2];
@@ -230,6 +232,7 @@ async function handle(message) {
     claudeLogin?.kill();
     if (job) {
       job.cancelled = true;
+      job.controller.abort();
       await job.session?.abort();
     }
     return;
@@ -294,19 +297,73 @@ async function handle(message) {
       }
       return;
     }
-    if (message.type === 'generate') {
+    if (message.type === 'generate' || message.type === 'web_test') {
       if (job || loginController) throw new Error('Сначала заверши текущую операцию.');
       if (!allowed.includes(message.provider)) throw new Error('Выбери провайдера в настройках.');
       const model = runtime.getModel(message.provider, message.model);
       if (!model) throw new Error('Выбранная модель не найдена. Обнови список в настройках.');
       /** @type {import('./types/contracts.d.mts').Job} */
-      const active = { id, session: null, cancelled: false };
+      const active = {
+        id,
+        session: null,
+        cancelled: false,
+        controller: new AbortController(),
+        research: null,
+      };
       job = active;
+      const research = new Research({
+        signal: active.controller.signal,
+        onStage: (stage) => send({ type: 'research_stage', id, stage }),
+        search: providerSearch({
+          profile,
+          provider: message.provider,
+          model: message.model,
+          tokens: async (refresh, signal) => {
+            if (refresh) {
+              const oauth = runtime.getProvider('openai-codex')?.auth.oauth;
+              if (!oauth) throw new Error('Авторизация Codex недоступна.');
+              await credentials.modify('openai-codex', async (current) => {
+                if (current?.type !== 'oauth') throw new Error('Войди в ChatGPT заново.');
+                return oauth.refresh(current, signal);
+              });
+            }
+            const auth = await runtime.getAuth(model, { signal });
+            const stored = await credentials.read('openai-codex');
+            if (
+              !auth?.auth.apiKey ||
+              stored?.type !== 'oauth' ||
+              typeof stored.accountId !== 'string'
+            )
+              throw new Error('Войди в ChatGPT заново.');
+            return { accessToken: auth.auth.apiKey, chatgptAccountId: stored.accountId };
+          },
+        }),
+      });
       const timer = setTimeout(() => {
         active.cancelled = true;
+        active.controller.abort();
         active.session?.abort();
       }, 300000);
+      active.research = research;
       try {
+        if (message.type === 'web_test') {
+          await research.research({
+            question:
+              'Найди официальную документацию выбранного провайдера о веб-поиске. Верни публичную страницу документации.',
+            claims: [],
+          });
+          if (active.cancelled) throw new Error('Запрос остановлен.');
+          send({
+            type: 'result',
+            id,
+            data: {
+              available: research.searched && research.registry.sources.length > 0,
+              checkedAt: new Date().toISOString(),
+              limitation: research.limitation,
+            },
+          });
+          return;
+        }
         const data = await runTurn({
           runtime,
           model,
@@ -314,6 +371,7 @@ async function handle(message) {
           prompt: message.prompt,
           system: message.system,
           cwd: profile,
+          research: message.kind === 'test' ? undefined : research,
           isCancelled: () => active.cancelled,
           onDelta: (text) => send({ type: 'delta', id, text }),
           onSession: (s) => {
@@ -325,6 +383,7 @@ async function handle(message) {
         send({ type: 'result', id, data });
       } finally {
         clearTimeout(timer);
+        await research.dispose();
         job = null;
       }
       return;
@@ -350,6 +409,7 @@ createInterface({ input: process.stdin, crlfDelay: Infinity })
     loginController?.abort();
     claudeLogin?.kill();
     job?.session?.dispose();
-    setTimeout(() => process.exit(0), 200).unref();
+    job?.controller.abort();
+    Promise.resolve(job?.research?.dispose()).finally(() => process.exit(0));
   });
 send({ type: 'ready' });

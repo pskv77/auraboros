@@ -231,6 +231,25 @@ ScrollView {
             color: "#c2c2c2"
             font.pixelSize: 12
         }
+        ActionButton {
+            objectName: "check-web-access"
+            visible: pages.board.section === "settings"
+            text: "Проверить веб-доступ ↗"
+            enabled: ai.data.connected && !ai.data.busy
+            onClicked: ai.testWeb()
+        }
+        Text {
+            font.family: workspace.font
+            visible: pages.board.section === "settings"
+            Layout.fillWidth: true
+            text: ai.data.webAccess.available === true
+                  ? "✓ Поиск и чтение источников подтверждены для выбранной модели." :
+                    "Веб-доступ не подтверждён. " + (ai.data.webAccess.limitation
+                                                     || "Проверяется отдельно от обычного ответа модели.")
+            color: "#999999"
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+        }
         Text {
             font.family: workspace.font
             visible: pages.board.section === "settings"
@@ -286,6 +305,15 @@ ScrollView {
                     color: "#9b9b9b"
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
+                }
+                FactCheckPanel {
+                    Layout.fillWidth: true
+                    records: courseEntry.modelData.factCheck ? [
+                                                                   {
+                                                                       result: courseEntry.modelData.factCheck
+                                                                   }
+                                                               ] : []
+                    stale: courseEntry.modelData.factCheckStale === true
                 }
                 Repeater {
                     model: pages.board.lessonsForCourse(courseEntry.modelData.id)
@@ -473,6 +501,16 @@ ScrollView {
             primary: true
             enabled: !ai.data.busy
             onClicked: ai.acceptPlan()
+        }
+        FactCheckPanel {
+            visible: pages.board.section === "builder" && !!pages.plan
+            Layout.fillWidth: true
+            records: pages.plan && pages.plan.factCheck ? [
+                                                              {
+                                                                  result: pages.plan.factCheck
+                                                              }
+                                                          ] : []
+            stale: !!pages.plan && pages.plan.factCheckStale === true
         }
         Item {
             height: 40

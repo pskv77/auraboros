@@ -48,7 +48,7 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             visible: node.kind !== "draft" && !card.editing
-            text: node.status==="streaming" && ai.stream.node===node.id ? (ai.stream.text || "Думаю…") : node.text
+            text: node.status==="streaming" && board.aiStream.node===node.id ? (board.aiStream.text || "Думаю…") : node.text
             color: "#a6a6a6"
             font.pixelSize: 15
             lineHeight: 1.6
@@ -75,10 +75,10 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             visible: node.kind!=="draft" && !card.editing
-            ActionButton { visible: (node.kind==="ai" || node.kind==="user" || (node.kind==="quiz" && node.answer!==-1)) && !card.hasChildren && node.status!=="streaming" && node.status!=="error" && node.status!=="interrupted"; text: node.kind==="user" ? "Получить ответ ↗" : "Продолжить ↗"; enabled: !ai.data.busy; onClicked: ai.continueLesson(node.id) }
-            ActionButton { visible: node.kind==="context" && !card.hasChildren; text: "Начать объяснение ↗"; enabled: !ai.data.busy; onClicked: ai.startLesson() }
-            ActionButton { visible: node.status==="error" || node.status==="interrupted"; text: "Повторить ↗"; enabled: !ai.data.busy; onClicked: ai.retry(node.id) }
-            ActionButton { visible: node.kind==="complete"; text: "Следующий урок ↗"; enabled: !ai.data.busy; onClicked: ai.nextLesson() }
+            ActionButton { visible: (node.kind==="ai" || node.kind==="user" || (node.kind==="quiz" && node.answer!==-1)) && !card.hasChildren && node.status!=="streaming" && node.status!=="error" && node.status!=="interrupted"; text: node.kind==="user" ? "Получить ответ ↗" : "Продолжить ↗"; enabled: !board.aiData.busy; onClicked: board.aiController.continueLesson(node.id) }
+            ActionButton { visible: node.kind==="context" && !card.hasChildren; text: "Начать объяснение ↗"; enabled: !board.aiData.busy; onClicked: board.aiController.startLesson() }
+            ActionButton { visible: node.status==="error" || node.status==="interrupted"; text: "Повторить ↗"; enabled: !board.aiData.busy; onClicked: board.aiController.retry(node.id) }
+            ActionButton { visible: node.kind==="complete"; text: "Следующий урок ↗"; enabled: !board.aiData.busy; onClicked: board.aiController.nextLesson() }
             ActionButton { visible: node.kind==="complete"; text: "К курсу"; onClicked: board.section="courses" }
         }
         ColumnLayout {
@@ -121,14 +121,14 @@ Rectangle {
             ActionButton { text: "+ вопрос"; quiet: true; leftPadding: 0; onClicked: workspace.draft(node.id) }
             ActionButton { text: "суб-урок ↗"; quiet: true; enabled: node.status!=="streaming"; onClicked: workspace.sublesson(node.id) }
             Item { Layout.fillWidth: true }
-            ActionButton { visible: node.kind === "user"; text: "✎"; quiet: true; implicitWidth: 26; enabled: !ai.data.busy; onClicked: { card.editing=true; input.text=node.text; input.forceActiveFocus() } }
+            ActionButton { visible: node.kind === "user"; text: "✎"; quiet: true; implicitWidth: 26; enabled: !board.aiData.busy; onClicked: { card.editing=true; input.text=node.text; input.forceActiveFocus() } }
         }
         ColumnLayout {
             Layout.fillWidth: true
             visible: node.kind === "draft" || card.editing
             Text { visible: card.editing; Layout.fillWidth: true; text: "Продолжение этой ветки будет удалено. Суб-уроки сохранятся."; color: "#969696"; font.pixelSize: 11; wrapMode: Text.WordWrap }
             RowLayout {
-                ActionButton { text: card.editing ? "Сохранить" : "Отправить ↗"; primary: true; enabled: input.text.trim().length>0 && !ai.data.busy; onClicked: { if(card.editing) { workspace.edit(node.id,input.text); card.editing=false } else workspace.submit(node.id,input.text) } }
+                ActionButton { text: card.editing ? "Сохранить" : "Отправить ↗"; primary: true; enabled: input.text.trim().length>0 && !board.aiData.busy; onClicked: { if(card.editing) { workspace.edit(node.id,input.text); card.editing=false } else workspace.submit(node.id,input.text) } }
                 ActionButton { text: "Отмена"; quiet: true; onClicked: { if(card.editing) card.editing=false; else workspace.discard(node.id) } }
             }
         }

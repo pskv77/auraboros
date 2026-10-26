@@ -47,7 +47,7 @@ class CredentialVault:
             return data.get(provider)
         if op == 'list':
             return [dict(providerId=k, type=v['type']) for k, v in data.items()]
-        if provider != 'openai-codex':
+        if provider not in ('openai-codex', 'github-copilot'):
             raise ValueError('Неизвестное хранилище провайдера.')
         if op == 'write':
             data[provider] = value
@@ -92,7 +92,7 @@ class PiProcess(QObject):
             return
         env = QProcessEnvironment.systemEnvironment()
         for key in env.keys():
-            if key.upper().endswith(('API_KEY', 'ACCESS_TOKEN', 'REFRESH_TOKEN')) or key.upper().startswith(('ANTHROPIC_', 'CLAUDE_CODE_OAUTH', 'CLAUDE_CODE_USE_', 'OPENAI_', 'PI_CLAUDE_', 'CLAUDE_CONFIG_DIR')):
+            if key.upper().endswith(('API_KEY', 'ACCESS_TOKEN', 'REFRESH_TOKEN')) or key.upper().startswith(('ANTHROPIC_', 'CLAUDE_CODE_OAUTH', 'CLAUDE_CODE_USE_', 'OPENAI_', 'COPILOT_', 'PI_CLAUDE_', 'CLAUDE_CONFIG_DIR')):
                 env.remove(key)
         env.insert('PI_CODING_AGENT_DIR', str(self.profile / 'pi'))
         env.insert('CLAUDE_CONFIG_DIR', str(self.profile / 'pi' / 'claude'))
@@ -183,7 +183,11 @@ class AIController(QObject):
         self.bridge.event.connect(self.receive)
         self.bridge.failed.connect(self.failure)
         self.operation = None
-        self.providers = [dict(id='openai-codex', name='ChatGPT / Codex', connected=False, models=[]), dict(id='claude-code', name='Claude', connected=False, models=[])]
+        self.providers = [
+            dict(id='openai-codex', name='ChatGPT / Codex', connected=False, credentialStored=False, serviceStatus='not_configured', serviceAvailable=False, models=[]),
+            dict(id='github-copilot', name='GitHub Copilot', connected=False, credentialStored=False, serviceStatus='not_configured', serviceAvailable=False, models=[]),
+            dict(id='claude-code', name='Claude', connected=False, credentialStored=False, serviceStatus='not_configured', serviceAvailable=False, models=[]),
+        ]
         self.auth = {}
         self.stream_data = {}
         self.stream_timer = QTimer(self)
@@ -198,7 +202,9 @@ class AIController(QObject):
     def data(self):
         settings = self.w.state.get('settings', {})
         provider = settings.get('provider', '')
-        return dict(providers=self.providers, selectedProvider=provider, selectedModel=settings.get('model', ''), busy=self.operation is not None, operation=(self.operation or {}).get('label', ''), auth=self.auth, connected=any(p['id'] == provider and p['connected'] for p in self.providers), verified=self.w.state.get('verified') == [provider, settings.get('model')])
+        model = settings.get('model', '')
+        connected = any(p['id'] == provider and p['connected'] and any(m['id'] == model for m in p['models']) for p in self.providers)
+        return dict(providers=self.providers, selectedProvider=provider, selectedModel=model, busy=self.operation is not None, operation=(self.operation or {}).get('label', ''), auth=self.auth, connected=connected, verified=self.w.state.get('verified') == [provider, model])
 
     @Property('QVariantMap', notify=streamChanged)
     def stream(self):
@@ -459,11 +465,37 @@ class AIController(QObject):
                         self.stream_timer.start()
             return
         if kind == 'error':
+            reauth_provider = event.get('reauthProvider')
+            if reauth_provider:
+                for provider in self.providers:
+                    if provider['id'] == reauth_provider:
+                        provider.update(connected=False, credentialStored=True, serviceStatus='reauth_required', serviceAvailable=False, models=[])
+                        break
+                self.w.state.setdefault('connections', {})[reauth_provider] = False
+            rejected_provider = event.get('rejectedModelProvider')
+            rejected_model = event.get('rejectedModel')
+            if rejected_provider and rejected_model:
+                remaining_models = []
+                for provider in self.providers:
+                    if provider['id'] == rejected_provider:
+                        remaining_models = [model for model in provider.get('models', []) if model['id'] != rejected_model]
+                        rejected = list(dict.fromkeys(provider.get('rejectedModelIds', []) + [rejected_model]))
+                        provider.update(connected=bool(remaining_models), credentialStored=True, serviceStatus='model_rejected', serviceAvailable=None, models=remaining_models, rejectedModelIds=rejected)
+                        break
+                self.w.state.setdefault('connections', {})[rejected_provider] = bool(remaining_models)
+                settings = self.w.state.get('settings', {})
+                if settings.get('provider') == rejected_provider and settings.get('model') == rejected_model:
+                    self.w.state.pop('verified', None)
             self.failure(event.get('error', 'Ошибка провайдера.'))
             return
         if kind != 'result':
             return
         result = event['data']
+        if op.get('provider'):
+            for provider in self.providers:
+                if provider['id'] == op['provider']:
+                    provider.update(connected=True, credentialStored=True, serviceStatus='available', serviceAvailable=True)
+                    break
         if op['kind'] in ('status', 'login', 'logout'):
             self.providers = result['providers']
             settings = self.w.state.get('settings', {})

@@ -17,7 +17,11 @@ ApplicationWindow {
     palette.buttonText: "#c0c0c0"
     palette.highlight: "#363636"
     palette.highlightedText: "#ffffff"
-    property var state: workspace.data
+    property var aiController: ai
+    readonly property var aiData: aiController && aiController.data ? aiController.data : ({providers:[],selectedProvider:"",selectedModel:"",busy:false,operation:"",auth:{},connected:false,verified:false})
+    readonly property var aiStream: aiController && aiController.stream ? aiController.stream : ({})
+    property var workspaceController: workspace
+    property var state: workspaceController && workspaceController.data ? workspaceController.data : ({spaces:[],courses:[],active:"",onboarded:true,collapsed:false})
     property var current: state.spaces.find(s => s.id === state.active) || null
     property string section: !state.onboarded ? "welcome" : (current ? "space" : "courses")
     property bool sidebarCollapsed: state.collapsed
@@ -86,12 +90,12 @@ ApplicationWindow {
     onActiveChanged: if(!active) spaceHeld=false
     Component.onCompleted: Qt.callLater(restoreCamera)
     Connections {
-        target: workspace
+        target: root.workspaceController
         function onNotice(message) { root.toastText=message; toastTimer.restart() }
         function onChanged() { Qt.callLater(root.redraw) }
     }
     Connections {
-        target: ai
+        target: root.aiController
         function onNavigate(page) { root.section=page }
         function onFocusNode(nodeId) {
             Qt.callLater(function() {
@@ -134,6 +138,8 @@ ApplicationWindow {
     }
     Item {
         id: sidebar
+        property bool collapsed: root.sidebarCollapsed
+        function activateSpace(spaceId) { workspace.activate(spaceId); root.section="space" }
         visible: root.section!=="welcome"
         anchors.left: parent.left; anchors.top: titlebar.bottom; anchors.bottom: parent.bottom
         width: root.sidebarCollapsed ? 66 : 216
@@ -162,17 +168,17 @@ ApplicationWindow {
             Text { visible: !root.sidebarCollapsed; width: parent.width; text: root.current ? (root.state.courses.find(c=>c.id===root.current.course) || {}).title || "" : ""; color: "#afafaf"; font.pixelSize: 12; wrapMode: Text.WordWrap; lineHeight: 1.5; bottomPadding: 8 }
             Repeater {
                 model: root.current ? root.state.spaces.filter(s=>s.course===root.current.course && !s.sublesson) : []
-                delegate: ActionButton { required property var modelData; width: parent.width; text: root.sidebarCollapsed ? "·" : modelData.title; quiet: true; font.pixelSize: 10; onClicked: { workspace.activate(modelData.id); root.section="space" } }
+                delegate: ActionButton { required property var modelData; width: parent.width; text: sidebar.collapsed ? "·" : modelData.title; quiet: true; font.pixelSize: 10; onClicked: sidebar.activateSpace(modelData.id) }
             }
             Text { visible: !root.sidebarCollapsed && root.current && root.state.spaces.some(s=>s.course===root.current.course && s.sublesson); text: "СУБ-УРОКИ"; color: "#505050"; font.pixelSize: 8; font.letterSpacing: 1.2; topPadding: 24 }
             Repeater {
                 model: root.current ? root.state.spaces.filter(s=>s.course===root.current.course && s.sublesson) : []
-                delegate: ActionButton { required property var modelData; width: parent.width; text: root.sidebarCollapsed ? "↳" : "↳ "+modelData.title; quiet: true; font.pixelSize: 10; onClicked: { workspace.activate(modelData.id); root.section="space" } }
+                delegate: ActionButton { required property var modelData; width: parent.width; text: sidebar.collapsed ? "↳" : "↳ "+modelData.title; quiet: true; font.pixelSize: 10; onClicked: sidebar.activateSpace(modelData.id) }
             }
         }
         Column {
             x: 26; width: parent.width-46; anchors.bottom: parent.bottom; anchors.bottomMargin: 27; spacing: 13
-            ActionButton { width: parent.width; text: root.sidebarCollapsed ? "S" : "Настройки"; quiet: true; onClicked: { root.section="settings";if(!ai.data.busy) ai.refresh() } }
+            ActionButton { width: parent.width; text: root.sidebarCollapsed ? "S" : "Настройки"; quiet: true; onClicked: { root.section="settings";if(!root.aiData.busy) root.aiController.refresh() } }
             Text { visible: !root.sidebarCollapsed; text: "НА ЭТОМ УСТРОЙСТВЕ"; color: "#565656"; font.pixelSize: 8; font.letterSpacing: 0.8 }
             Text { visible: !root.sidebarCollapsed; text: "0.0.1 / local alpha"; color: "#424242"; font.pixelSize: 8 }
         }
@@ -294,10 +300,10 @@ ApplicationWindow {
             Column {
                 x: 43; y: 30; spacing: 10
                 Text { text: "ПРОСТРАНСТВО / "+(root.current && root.current.sublesson ? "СУБ-УРОК" : "УРОК"); color: "#686868"; font.pixelSize: 8; font.letterSpacing: 1.4 }
-                Text { text: ((root.state.courses.find(c=>root.current && c.id===root.current.course) || {}).demo ? "Демо" : "Локальный курс")+" · "+(ai.data.connected ? (ai.data.verified ? "модель проверена" : "AI подключён") : "AI не подключён"); color: "#474747"; font.pixelSize: 9 }
+                Text { text: ((root.state.courses.find(c=>root.current && c.id===root.current.course) || {}).demo ? "Демо" : "Локальный курс")+" · "+(root.aiData.connected ? (root.aiData.verified ? "модель проверена" : "AI подключён") : "AI не подключён"); color: "#474747"; font.pixelSize: 9 }
             }
             Rectangle {
-                visible: !ai.data.busy
+                visible: !root.aiData.busy
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 23; anchors.horizontalCenter: parent.horizontalCenter
                 width: tools.implicitWidth+24; height: 44; radius: 6; color: "#080808"
                 RowLayout {
@@ -318,18 +324,18 @@ ApplicationWindow {
             x: 130; y: 190; width: parent.width-260; spacing: 24
             Text { width: parent.width; text: root.current ? root.current.title : ""; color: "#dddddd"; font.pixelSize: 27; wrapMode: Text.WordWrap }
             Text { width: parent.width; text: root.current ? root.current.goal || "" : ""; color: "#8b8b8b"; font.pixelSize: 14; wrapMode: Text.WordWrap; lineHeight: 1.5 }
-            ActionButton { text: "Начать урок ↗"; primary: true; enabled: !ai.data.busy; onClicked: ai.startLesson() }
+            ActionButton { text: "Начать урок ↗"; primary: true; enabled: !root.aiData.busy; onClicked: root.aiController.startLesson() }
         }
         LearningPages { board: root; visible: root.section!=="space"; anchors.top: tabsBar.bottom; anchors.bottom: parent.bottom; width: parent.width }
         Rectangle {
-            visible: ai.data.busy
+            visible: root.aiData.busy
             anchors.bottom: parent.bottom; anchors.bottomMargin: 18; anchors.horizontalCenter: parent.horizontalCenter
             width: Math.min(parent.width-80,busyRow.implicitWidth+32); height: 48; radius: 5; color: "#111111"
             RowLayout {
                 id: busyRow
                 anchors.centerIn: parent; spacing: 20
-                Text { text: ai.data.operation; color: "#aaaaaa"; font.pixelSize: 11 }
-                ActionButton { text: "Остановить"; onClicked: ai.cancel() }
+                Text { text: root.aiData.operation; color: "#aaaaaa"; font.pixelSize: 11 }
+                ActionButton { text: "Остановить"; onClicked: root.aiController.cancel() }
             }
         }
     }

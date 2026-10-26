@@ -9,12 +9,13 @@ ScrollView {
     required property var board
     readonly property var controller: pages.board.aiController
     readonly property var aiData: pages.board.aiData
+    readonly property var workspaceController: pages.board.workspaceController
+    readonly property string workspaceFont: pages.board.workspaceFont
     property var workspaceState: pages.board.workspaceState
     property var plan: pages.workspaceState.draftPlan || null
     property var selectedProvider: pages.aiData.providers.find(p => p.id
                                                                     === pages.aiData.selectedProvider)
                                    || {
-
                                        models: []
                                    }
     contentWidth: availableWidth
@@ -27,7 +28,7 @@ ScrollView {
         y: pages.board.section === "welcome" ? 100 : 60
         spacing: 26
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
             visible: pages.board.section === "welcome"
             text: "Знания.\nБез границ."
             color: "#eeeeee"
@@ -36,7 +37,7 @@ ScrollView {
             font.weight: Font.Medium
         }
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
             visible: pages.board.section !== "welcome"
             text: pages.board.section === "courses" ? "Мои курсы" : pages.board.section === "settings"
                                                       ? "Подключения" : pages.board.section
@@ -49,7 +50,7 @@ ScrollView {
             font.weight: Font.Medium
         }
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
             Layout.fillWidth: true
             text: pages.board.section === "welcome"
                   ? "Подключи свой аккаунт AI, выбери цель — и начни учиться.\nКурсы и история останутся на этом устройстве." :
@@ -99,33 +100,36 @@ ScrollView {
                 Layout.fillWidth: true
                 spacing: 12
                 Text {
-                    font.family: workspace.font
+                    font.family: pages.workspaceFont
                     text: providerEntry.modelData.name
                     color: "#d8d8d8"
                     font.pixelSize: 20
                 }
                 Text {
-                    font.family: workspace.font
-                    text: providerEntry.modelData.serviceStatus === "model_rejected"
-                          ? (providerEntry.modelData.models.length
-                             ? "Вход сохранён · выбранная модель недоступна" :
-                               "Вход сохранён · доступных ручных моделей не осталось") :
-                            providerEntry.modelData.serviceStatus === "reauth_required"
-                            ? "Требуется повторный вход" :
-                              providerEntry.modelData.serviceStatus === "refresh_required"
-                              ? "Вход сохранён · токен обновится при запросе" :
-                                providerEntry.modelData.serviceStatus === "available"
-                                ? "Подключение подтверждено" :
-                                  providerEntry.modelData.credentialStored
-                                  ? "Вход сохранён · доступ ещё не проверен" :
-                                    "Аккаунт не подключён"
+                    font.family: pages.workspaceFont
+                    text: providerEntry.modelData.serviceStatus === "model_rejected" ? (
+                                                                                           providerEntry.modelData.models.length
+                                                                                           ? "Вход сохранён · выбранная модель недоступна" :
+                                                                                             "Вход сохранён · доступных ручных моделей не осталось") :
+                                                                                       providerEntry.modelData.serviceStatus
+                                                                                       === "reauth_required"
+                                                                                       ? "Требуется повторный вход" :
+                                                                                         providerEntry.modelData.serviceStatus
+                                                                                         === "refresh_required"
+                                                                                         ? "Вход сохранён · токен обновится при запросе" :
+                                                                                           providerEntry.modelData.serviceStatus
+                                                                                           === "available"
+                                                                                           ? "Подключение подтверждено" :
+                                                                                             providerEntry.modelData.credentialStored
+                                                                                             ? "Вход сохранён · доступ ещё не проверен" :
+                                                                                               "Аккаунт не подключён"
                     color: "#777777"
                     font.pixelSize: 11
                 }
                 Text {
                     objectName: providerEntry.modelData.id === "github-copilot"
                                 ? "copilot-restriction" : ""
-                    font.family: workspace.font
+                    font.family: pages.workspaceFont
                     visible: providerEntry.modelData.id === "github-copilot"
                              && providerEntry.modelData.serviceStatus === "model_rejected"
                     Layout.fillWidth: true
@@ -156,16 +160,17 @@ ScrollView {
         }
         AuthPanel {
             controller: pages.controller
+            fontFamily: pages.workspaceFont
             visible: pages.board.section === "settings" && (!!pages.aiData.auth.message || !
                                                             !pages.aiData.auth.promptId)
 
             Layout.fillWidth: true
         }
         Text {
-            font.family: workspace.font
-            visible: pages.board.section === "settings"
-                     && pages.aiData.selectedProvider === "github-copilot"
-                     && pages.selectedProvider.serviceStatus !== "model_rejected"
+            font.family: pages.workspaceFont
+            visible: pages.board.section === "settings" && pages.aiData.selectedProvider
+                     === "github-copilot" && pages.selectedProvider.serviceStatus
+                     !== "model_rejected"
             Layout.fillWidth: true
             text: "Copilot Free и Student поддерживают только Auto. Pi SDK в этой версии Auraboros не поддерживает Auto; ручные модели работают только на аккаунтах, которым GitHub разрешает их выбор."
             color: "#8d806f"
@@ -174,7 +179,7 @@ ScrollView {
             lineHeight: 1.4
         }
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
             visible: pages.board.section === "settings"
             text: "МОДЕЛЬ ДЛЯ ОБУЧЕНИЯ"
             color: "#686868"
@@ -234,7 +239,7 @@ ScrollView {
             }
         }
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
             visible: pages.board.section === "settings"
             text: "ШРИФТ"
             color: "#686868"
@@ -250,13 +255,14 @@ ScrollView {
                 id: fontChoice
                 objectName: "font-select"
                 Layout.fillWidth: true
-                model: workspace.fonts()
-                currentIndex: Math.max(0, fontChoice.model.indexOf(workspace.font))
-                displayText: workspace.font
-                onActivated: workspace.chooseFont(currentText)
+                model: pages.workspaceController ? pages.workspaceController.fonts() : []
+                currentIndex: Math.max(0, fontChoice.model.indexOf(pages.workspaceFont))
+                displayText: pages.workspaceFont
+                onActivated: if (pages.workspaceController)
+                                 pages.workspaceController.chooseFont(currentText)
             }
             Text {
-                font.family: workspace.font
+                font.family: pages.workspaceFont
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
                 text: "Съешь ещё этих мягких булок — ↗ ✦ ⠿ ✓ ✎ ⌄ ⌘ ▤ ◎ □ − × ·"
@@ -267,7 +273,7 @@ ScrollView {
             }
         }
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
             visible: pages.board.section === "settings" && pages.aiData.verified
             text: "✓ Выбранная модель успешно ответила."
             color: "#c2c2c2"
@@ -281,7 +287,7 @@ ScrollView {
             onClicked: pages.controller.testWeb()
         }
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
             visible: pages.board.section === "settings"
             Layout.fillWidth: true
             text: pages.aiData.webAccess.available === true
@@ -293,7 +299,7 @@ ScrollView {
             wrapMode: Text.WordWrap
         }
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
             visible: pages.board.section === "settings"
             Layout.fillWidth: true
             text: "Доступ к конкретной модели проверяется настоящим запросом.\nClaude работает через официальный Claude Code; действуют условия и лимиты твоего аккаунта.\n\nДАННЫЕ НА УСТРОЙСТВЕ\n"
@@ -311,7 +317,7 @@ ScrollView {
                 Layout.fillWidth: true
                 spacing: 14
                 Text {
-                    font.family: workspace.font
+                    font.family: pages.workspaceFont
                     text: courseEntry.modelData.demo ? "ДЕМОНСТРАЦИОННЫЙ КУРС" : (
                                                            courseEntry.modelData.type
                                                            || "КУРС").toUpperCase()
@@ -320,7 +326,7 @@ ScrollView {
                     font.letterSpacing: 1.2
                 }
                 Text {
-                    font.family: workspace.font
+                    font.family: pages.workspaceFont
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     text: courseEntry.modelData.title
@@ -329,7 +335,7 @@ ScrollView {
                     wrapMode: Text.WordWrap
                 }
                 Text {
-                    font.family: workspace.font
+                    font.family: pages.workspaceFont
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     text: courseEntry.modelData.goal || ""
@@ -339,7 +345,7 @@ ScrollView {
                     lineHeight: 1.4
                 }
                 Text {
-                    font.family: workspace.font
+                    font.family: pages.workspaceFont
                     visible: !!courseEntry.modelData.adaptationReason
                     Layout.fillWidth: true
                     text: "МАРШРУТ ОБНОВЛЁН\n" + (courseEntry.modelData.adaptationReason || "")
@@ -349,6 +355,7 @@ ScrollView {
                     wrapMode: Text.WordWrap
                 }
                 FactCheckPanel {
+                    board: pages.board
                     Layout.fillWidth: true
                     records: courseEntry.modelData.factCheck ? [
                                                                    {
@@ -372,12 +379,12 @@ ScrollView {
                                   + lessonLink.modelData.title + " ↗"
                             leftPadding: 0
                             onClicked: {
-                                workspace.activate(lessonLink.modelData.id);
+                                pages.workspaceController.activate(lessonLink.modelData.id);
                                 pages.board.section = "space";
                             }
                         }
                         Text {
-                            font.family: workspace.font
+                            font.family: pages.workspaceFont
                             Layout.fillWidth: true
                             visible: !!lessonLink.modelData.adaptationReason
                             text: (lessonLink.modelData.skipped ? "Пропущен: " : "") + (
@@ -390,7 +397,7 @@ ScrollView {
                     }
                 }
                 Text {
-                    font.family: workspace.font
+                    font.family: pages.workspaceFont
                     visible: pages.workspaceState.spaces.some(s => s.course
                                                                    === courseEntry.modelData.id
                                                                    && s.sublesson)
@@ -409,7 +416,7 @@ ScrollView {
                         text: "↳ " + modelData.title
                         leftPadding: 0
                         onClicked: {
-                            workspace.activate(modelData.id);
+                            pages.workspaceController.activate(modelData.id);
                             pages.board.section = "space";
                         }
                     }
@@ -468,7 +475,7 @@ ScrollView {
             primary: true
             enabled: courseGoal.text.trim().length > 0 && !pages.aiData.busy
             onClicked: pages.controller.plan(courseTitle.text, courseGoal.text,
-                                              courseType.currentText)
+                                             courseType.currentText)
         }
         TextField {
             visible: pages.board.section === "builder" && !!pages.plan
@@ -485,7 +492,7 @@ ScrollView {
             }
         }
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
             visible: pages.board.section === "builder" && !!pages.plan
             Layout.fillWidth: true
             textFormat: Text.PlainText
@@ -504,7 +511,7 @@ ScrollView {
                 Layout.fillWidth: true
                 spacing: 10
                 Text {
-                    font.family: workspace.font
+                    font.family: pages.workspaceFont
                     text: "УРОК " + (planEntry.index + 1)
                     color: "#686868"
                     font.pixelSize: 9
@@ -546,6 +553,7 @@ ScrollView {
             onClicked: pages.controller.acceptPlan()
         }
         FactCheckPanel {
+            board: pages.board
             visible: pages.board.section === "builder" && !!pages.plan
             Layout.fillWidth: true
             records: pages.plan && pages.plan.factCheck ? [

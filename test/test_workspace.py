@@ -81,6 +81,7 @@ class WorkspaceTests(base.WorkspaceCase):
         QTest.qWait(300)
         target = next((f for f in self.workspace.fonts() if f != module.DEFAULT_FONT), None)
         if target is None:
+            base.close_qml_engine(engine, root)
             self.skipTest("No installed font with Cyrillic support was found")
         self.workspace.chooseFont(target)
         QTest.qWait(300)
@@ -91,10 +92,8 @@ class WorkspaceTests(base.WorkspaceCase):
             families.append(item.property("font").family())
         self.assertGreater(len(families), 100, "QML tree did not render any fonted items")
         self.assertEqual(sorted(set(families)), [target], warnings)
+        base.close_qml_engine(engine, root)
         self.assertEqual(warnings, [])
-        root.close()
-        engine.deleteLater()
-        app.processEvents()
 
     def test_canvas_zoom_pan_and_drag(self):
         engine = QQmlApplicationEngine()
@@ -156,7 +155,5 @@ class WorkspaceTests(base.WorkspaceCase):
         )
         QTest.qWait(60)
         self.assertGreater(card.property("x"), x0)
+        base.close_qml_engine(engine, root)
         self.assertEqual(warnings, [])
-        root.close()
-        engine.deleteLater()
-        app.processEvents()

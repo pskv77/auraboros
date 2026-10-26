@@ -12,7 +12,7 @@ ApplicationWindow {
     minimumHeight: 700
     flags: Qt.Window | Qt.FramelessWindowHint
     title: "Auraboros · 0.0.1"
-    font.family: workspace.font
+    font.family: root.workspaceFont
     color: "#050505"
     palette.window: "#050505"
     palette.base: "#0c0c0c"
@@ -22,18 +22,38 @@ ApplicationWindow {
     palette.highlightedText: "#ffffff"
     property var aiController: ai
     readonly property var aiData: aiController && aiController.data ? aiController.data : ({
-                                                                                             providers: [],
-                                                                                             selectedProvider: "",
-                                                                                             selectedModel: "",
-                                                                                             busy: false,
-                                                                                             operation: "",
-                                                                                             auth: {},
-                                                                                             connected: false,
-                                                                                             verified: false,
-                                                                                             webAccess: {}
-                                                                                         })
+                                                                                               providers:
+                                                                                                   [],
+                                                                                               selectedProvider:
+                                                                                               "",
+                                                                                               selectedModel:
+                                                                                               "",
+                                                                                               busy: false,
+                                                                                               operation:
+                                                                                               "",
+                                                                                               auth: {},
+                                                                                               connected:
+                                                                                               false,
+                                                                                               verified: false,
+                                                                                               webAccess:
+                                                                                               {}
+                                                                                           })
     readonly property var aiStream: aiController && aiController.stream ? aiController.stream : ({})
     property var workspaceController: workspace
+    readonly property string workspaceFont: workspaceController ? workspaceController.font :
+                                                                  "JetBrainsMono Nerd Font"
+    readonly property var workspaceKnowledge: workspaceController && workspaceController.knowledge
+                                              ? workspaceController.knowledge : ({
+                                                                                     concepts: [],
+                                                                                     relations: [],
+                                                                                     camera: {
+                                                                                         x: 0,
+                                                                                         y: 0,
+                                                                                         zoom: 1
+                                                                                     },
+                                                                                     pending: 0,
+                                                                                     error: ""
+                                                                                 })
     property var workspaceState: workspaceController && workspaceController.data
                                  ? workspaceController.data : ({
                                                                    spaces: [],
@@ -65,8 +85,8 @@ ApplicationWindow {
             edges.requestPaint();
     }
     function saveCamera() {
-        if (!restoring && current)
-            workspace.camera(panX, panY, zoom);
+        if (workspaceController && !restoring && current)
+            workspaceController.camera(panX, panY, zoom);
     }
     function restoreCamera() {
         if (!current || activeId === current.id) {
@@ -114,6 +134,8 @@ ApplicationWindow {
         saveCamera();
     }
     function spaceBlocks() {
+        if (!workspaceController)
+            return;
         // Keep connected text islands readable when content or typography grows.
         for (let pass = 0; pass < cards.count; ++pass) {
             let moved = false;
@@ -127,7 +149,7 @@ ApplicationWindow {
                         continue;
                     if (Math.abs(c.x - p.x) < p.width && c.y >= p.y && c.y < p.y + p.height + 88) {
                         c.y = p.y + p.height + 88;
-                        workspace.move(c.node.id, c.x, c.y);
+                        workspaceController.move(c.node.id, c.x, c.y);
                         moved = true;
                     }
                     break;
@@ -213,7 +235,7 @@ ApplicationWindow {
                                                                     root.showMaximized()
         }
         Text {
-            font.family: workspace.font
+            font.family: root.workspaceFont
             x: 27
             anchors.verticalCenter: parent.verticalCenter
             text: "A U R A B O R O S"
@@ -251,7 +273,7 @@ ApplicationWindow {
         id: sidebar
         property bool collapsed: root.sidebarCollapsed
         function activateSpace(spaceId) {
-            workspace.activate(spaceId);
+            root.workspaceController.activate(spaceId);
             root.section = "space";
         }
         visible: root.section !== "welcome"
@@ -268,13 +290,13 @@ ApplicationWindow {
                 width: parent.width
                 height: 72
                 Text {
-                    font.family: workspace.font
+                    font.family: root.workspaceFont
                     text: "◎"
                     color: "#e4e4e4"
                     font.pixelSize: 29
                 }
                 Text {
-                    font.family: workspace.font
+                    font.family: root.workspaceFont
                     visible: !root.sidebarCollapsed
                     x: 42
                     y: 5
@@ -284,7 +306,7 @@ ApplicationWindow {
                     font.weight: Font.Medium
                 }
                 Text {
-                    font.family: workspace.font
+                    font.family: root.workspaceFont
                     visible: !root.sidebarCollapsed
                     x: 43
                     y: 31
@@ -297,7 +319,7 @@ ApplicationWindow {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         root.sidebarCollapsed = !root.sidebarCollapsed;
-                        workspace.collapse(root.sidebarCollapsed);
+                        root.workspaceController.collapse(root.sidebarCollapsed);
                     }
                 }
             }
@@ -329,7 +351,7 @@ ApplicationWindow {
                     width: parent.width
                     height: 43
                     Text {
-                        font.family: workspace.font
+                        font.family: root.workspaceFont
                         x: 0
                         anchors.verticalCenter: parent.verticalCenter
                         text: modelData.icon
@@ -337,7 +359,7 @@ ApplicationWindow {
                         font.pixelSize: 17
                     }
                     Text {
-                        font.family: workspace.font
+                        font.family: root.workspaceFont
                         visible: !root.sidebarCollapsed
                         x: 29
                         anchors.verticalCenter: parent.verticalCenter
@@ -359,7 +381,7 @@ ApplicationWindow {
                 height: 37
             }
             Text {
-                font.family: workspace.font
+                font.family: root.workspaceFont
                 visible: !root.sidebarCollapsed
                 text: "ТЕКУЩИЙ КУРС"
                 color: "#505050"
@@ -368,7 +390,7 @@ ApplicationWindow {
                 bottomPadding: 10
             }
             Text {
-                font.family: workspace.font
+                font.family: root.workspaceFont
                 visible: !root.sidebarCollapsed
                 width: parent.width
                 text: root.current ? (root.workspaceState.courses.find(c => c.id
@@ -387,7 +409,7 @@ ApplicationWindow {
                     required property var modelData
                     width: parent.width
                     text: sidebar.collapsed ? "·" : (modelData.skipped ? "↷ " : "")
-                                                  + modelData.title
+                                              + modelData.title
 
                     quiet: true
                     font.pixelSize: 10
@@ -395,7 +417,7 @@ ApplicationWindow {
                 }
             }
             Text {
-                font.family: workspace.font
+                font.family: root.workspaceFont
                 visible: !root.sidebarCollapsed && root.current && root.workspaceState.spaces.some(
                              s => s.course === root.current.course && s.sublesson)
                 text: "СУБ-УРОКИ"
@@ -436,7 +458,7 @@ ApplicationWindow {
                 }
             }
             Text {
-                font.family: workspace.font
+                font.family: root.workspaceFont
                 visible: !root.sidebarCollapsed
                 text: "НА ЭТОМ УСТРОЙСТВЕ"
                 color: "#565656"
@@ -444,7 +466,7 @@ ApplicationWindow {
                 font.letterSpacing: 0.8
             }
             Text {
-                font.family: workspace.font
+                font.family: root.workspaceFont
                 visible: !root.sidebarCollapsed
                 text: "0.0.1 / local alpha"
                 color: "#424242"
@@ -493,7 +515,7 @@ ApplicationWindow {
                             }
                             Text {
                                 id: tabLabel
-                                font.family: workspace.font
+                                font.family: root.workspaceFont
                                 x: 36
                                 width: parent.width - 79
                                 elide: Text.ElideRight
@@ -506,7 +528,7 @@ ApplicationWindow {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    workspace.activate(modelData.id);
+                                    root.workspaceController.activate(modelData.id);
                                     root.section = "space";
                                 }
                             }
@@ -516,7 +538,7 @@ ApplicationWindow {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: "×"
                                 quiet: true
-                                onClicked: workspace.closeSpace(modelData.id)
+                                onClicked: root.workspaceController.closeSpace(modelData.id)
                             }
                         }
                     }
@@ -715,7 +737,7 @@ ApplicationWindow {
                 y: 30
                 spacing: 10
                 Text {
-                    font.family: workspace.font
+                    font.family: root.workspaceFont
                     text: "ПРОСТРАНСТВО / " + (root.current && root.current.sublesson ? "СУБ-УРОК" :
                                                                                         "УРОК")
                     color: "#686868"
@@ -723,14 +745,13 @@ ApplicationWindow {
                     font.letterSpacing: 1.4
                 }
                 Text {
-                    font.family: workspace.font
+                    font.family: root.workspaceFont
                     text: ((root.workspaceState.courses.find(c => root.current && c.id
                                                                   === root.current.course)
-                            || {}).demo ? "Демо" : "Локальный курс") + " · " + (root.aiData.connected ? (
-                                                                                                        root.aiData.verified
-                                                                                                        ? "модель проверена" :
-                                                                                                          "AI подключён") :
-                                                                                                    "AI не подключён")
+                            || {}).demo ? "Демо" : "Локальный курс") + " · " + (
+                              root.aiData.connected ? (root.aiData.verified ? "модель проверена" :
+                                                                              "AI подключён") :
+                                                      "AI не подключён")
                     color: "#474747"
                     font.pixelSize: 9
                 }
@@ -777,7 +798,7 @@ ApplicationWindow {
                 }
             }
             Text {
-                font.family: workspace.font
+                font.family: root.workspaceFont
                 anchors.left: parent.left
                 anchors.leftMargin: 43
                 anchors.bottom: parent.bottom
@@ -787,7 +808,7 @@ ApplicationWindow {
                 font.pixelSize: 8
             }
             Text {
-                font.family: workspace.font
+                font.family: root.workspaceFont
                 anchors.right: parent.right
                 anchors.rightMargin: 35
                 anchors.bottom: parent.bottom
@@ -804,7 +825,7 @@ ApplicationWindow {
             width: parent.width - 260
             spacing: 24
             Text {
-                font.family: workspace.font
+                font.family: root.workspaceFont
                 width: parent.width
                 text: root.current ? root.current.title : ""
                 color: "#dddddd"
@@ -812,7 +833,7 @@ ApplicationWindow {
                 wrapMode: Text.WordWrap
             }
             Text {
-                font.family: workspace.font
+                font.family: root.workspaceFont
                 width: parent.width
                 text: root.current ? root.current.goal || "" : ""
                 color: "#8b8b8b"
@@ -855,7 +876,7 @@ ApplicationWindow {
                 anchors.centerIn: parent
                 spacing: 20
                 Text {
-                    font.family: workspace.font
+                    font.family: root.workspaceFont
                     text: root.aiData.operation
                     color: "#aaaaaa"
                     font.pixelSize: 11
@@ -878,7 +899,7 @@ ApplicationWindow {
         color: "#151515"
         Text {
             id: toast
-            font.family: workspace.font
+            font.family: root.workspaceFont
             x: 18
             y: 18
             width: parent.width - 36

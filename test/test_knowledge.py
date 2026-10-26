@@ -653,6 +653,5 @@ class KnowledgeTests(base.WorkspaceCase):
         self.assertEqual(root.property("section"), "space")
         self.assertEqual(root.property("selectedNode"), "side")
         self.assertEqual(warnings, [])
-        root.close()
-        engine.deleteLater()
-        base.app.processEvents()
+        base.close_qml_engine(engine, root)
+        self.assertEqual(warnings, [])

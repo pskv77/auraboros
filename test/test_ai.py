@@ -331,7 +331,5 @@ class LearningTests(base.WorkspaceCase):
         self.workspace.save()
         root.setProperty("section", "builder")
         QTest.qWait(150)
-        root.close()
-        engine.deleteLater()
-        base.app.processEvents()
+        base.close_qml_engine(engine, root)
         self.assertEqual(warnings, [])

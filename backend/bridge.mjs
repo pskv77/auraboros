@@ -1,20 +1,43 @@
 import { createInterface } from 'node:readline';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { createClaudeCodeProvider } from './vendor/pi-claude-code/provider.mjs';
 import { getClaudeStatus } from './vendor/pi-claude-code/claude-cli.mjs';
+import {
+  cleanError,
+  classifyOpenRouterError,
+  copilotModelRejectedMessage,
+  isCopilotModelRejectedError,
+  isOAuthCredentialError,
+  fetchOpenRouterPublicModels,
+  fetchOpenRouterUserModels,
+  loginOAuth,
+  logoutOAuth,
+  oauthProviderStatus,
+  openRouterRequiresConfirmation,
+  openRouterModelDescriptors,
+  openRouterPricingFingerprint,
+  openRouterThinkingLevel,
+  publicModel,
+  reauthMessage,
+  shouldRemoveCredentialEnvironment,
+} from './oauth-support.mjs';
 import { runTurn } from './turn.mjs';
 import { Research } from './research.mjs';
 import { providerSearch } from './research-providers.mjs';
+
+/** @typedef {{id: string, name: string, supportedParameters: string[] | undefined, cost: {input: number, output: number, cacheRead: number, cacheWrite: number} | undefined, pricingStatus: 'free' | 'paid' | 'unknown', input: ('text' | 'image')[] | undefined, contextWindow: number | undefined, maxTokens: number | undefined, reasoning: boolean | undefined}} OpenRouterModelMetadata */
 
 const root = dirname(fileURLToPath(import.meta.url));
 const profile = process.argv[2];
 if (!profile) throw new Error('Profile path is required');
 await mkdir(profile, { recursive: true });
+for (const key of Object.keys(process.env))
+  if (shouldRemoveCredentialEnvironment(key)) delete process.env[key];
 process.env.CLAUDE_CONFIG_DIR = join(profile, 'claude');
 process.env.PI_CLAUDE_CODE_CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR;
 const claudeCommand = join(root, 'node_modules/@anthropic-ai/claude-code/bin/claude.exe');
@@ -33,11 +56,10 @@ let job = null;
 let loginController = null;
 /** @type {import('node:child_process').ChildProcess | null} */
 let claudeLogin = null;
-/** @param {unknown} e */
-const cleanError = (e) =>
-  String(e instanceof Error ? e.message : e)
-    .replace(/(?:Bearer\s+|sk-|eyJ)[A-Za-z0-9_.-]{15,}/g, '[redacted]')
-    .slice(0, 3000);
+const reauthRequired = new Set();
+const verifiedProviders = new Set();
+/** @type {Map<string, Set<string>>} */
+const rejectedModels = new Map();
 /**
  * @param {string} op
  * @param {Record<string, unknown>} [data]
@@ -105,23 +127,277 @@ const credentials = {
 };
 const runtime = await ModelRuntime.create({
   credentials,
-  modelsPath: null,
+  modelsPath: join(profile, 'models.json'),
   modelsStorePath: join(profile, 'models-cache.json'),
   refreshOnCreate: false,
 });
 runtime.registerNativeProvider(createClaudeCodeProvider());
-const allowed = ['openai-codex', 'claude-code'];
-async function status() {
+const allowed = ['openai-codex', 'github-copilot', 'openrouter', 'claude-code'];
+/** @type {Record<string, string>} */
+const names = {
+  'openai-codex': 'ChatGPT / Codex',
+  'github-copilot': 'GitHub Copilot',
+  openrouter: 'OpenRouter',
+  'claude-code': 'Claude',
+};
+const OPENROUTER_CAPABILITIES_TTL_MS = 4 * 60 * 60 * 1000;
+const openRouterCatalogCachePath = join(profile, 'openrouter-catalog-cache.json');
+const openRouterBaseModels = runtime.getModels('openrouter');
+/** @type {Map<string, OpenRouterModelMetadata>} */
+let openRouterMetadata = new Map();
+let openRouterAccount = '';
+/** @type {Map<string, {fingerprint: string, token: string}>} */
+const openRouterPricingTokens = new Map();
+let openRouterCapabilitiesCheckedAt = 0;
+let openRouterCapabilityError = '';
+let openRouterCatalog = {
+  status: 'not_loaded',
+  capabilityStatus: 'not_loaded',
+  source: 'none',
+  updatedAt: '',
+  error: '',
+};
+
+/** @param {string} access */
+function openRouterAccountKey(access) {
+  return createHash('sha256').update(access).digest('hex');
+}
+
+/** @param {Map<string, OpenRouterModelMetadata>} metadata */
+function registerOpenRouterModels(metadata) {
+  runtime.registerProvider('openrouter', {
+    models: openRouterModelDescriptors(openRouterBaseModels, metadata),
+  });
+}
+
+/** @param {Map<string, OpenRouterModelMetadata>} metadata */
+function syncOpenRouterPricingTokens(metadata) {
+  const present = new Set();
+  for (const model of runtime.getModels('openrouter')) {
+    const details = publicModel(model, metadata.get(model.id));
+    if (details.pricing === 'free') continue;
+    present.add(model.id);
+    const fingerprint = openRouterPricingFingerprint(openRouterAccount, details);
+    if (openRouterPricingTokens.get(model.id)?.fingerprint !== fingerprint)
+      openRouterPricingTokens.set(model.id, { fingerprint, token: randomUUID() });
+  }
+  for (const modelId of openRouterPricingTokens.keys())
+    if (!present.has(modelId)) openRouterPricingTokens.delete(modelId);
+}
+
+/** @param {string} account @param {Map<string, OpenRouterModelMetadata>} metadata */
+async function saveOpenRouterCatalog(account, metadata) {
+  await writeFile(
+    openRouterCatalogCachePath,
+    JSON.stringify({
+      version: 1,
+      account,
+      updatedAt: new Date().toISOString(),
+      models: [...metadata],
+    }),
+    { mode: 0o600 },
+  );
+}
+
+/** @param {string} account */
+async function loadOpenRouterCatalog(account) {
+  try {
+    const value = JSON.parse(await readFile(openRouterCatalogCachePath, 'utf8'));
+    if (
+      value?.version !== 1 ||
+      value.account !== account ||
+      !Array.isArray(value.models) ||
+      value.models.length > 5000
+    )
+      return undefined;
+    /** @type {Map<string, OpenRouterModelMetadata>} */
+    const metadata = new Map();
+    for (const entry of value.models) {
+      if (!Array.isArray(entry) || typeof entry[0] !== 'string') continue;
+      const item = entry[1];
+      if (
+        !item ||
+        typeof item !== 'object' ||
+        item.id !== entry[0] ||
+        typeof item.name !== 'string' ||
+        item.name.length > 300 ||
+        (item.supportedParameters !== undefined &&
+          (!Array.isArray(item.supportedParameters) ||
+            item.supportedParameters.some(
+              (/** @type {unknown} */ parameter) =>
+                typeof parameter !== 'string' || parameter.length > 80,
+            ))) ||
+        (item.input !== undefined &&
+          (!Array.isArray(item.input) ||
+            item.input.some(
+              (/** @type {unknown} */ input) => input !== 'text' && input !== 'image',
+            ))) ||
+        (item.reasoning !== undefined && typeof item.reasoning !== 'boolean')
+      )
+        continue;
+      const cost = item.cost;
+      if (
+        cost !== undefined &&
+        (!cost ||
+          typeof cost !== 'object' ||
+          ['input', 'output', 'cacheRead', 'cacheWrite'].some(
+            (key) => typeof cost[key] !== 'number' || !Number.isFinite(cost[key]) || cost[key] < 0,
+          ))
+      )
+        continue;
+      const contextWindow = Number(item.contextWindow);
+      const maxTokens = Number(item.maxTokens);
+      metadata.set(entry[0], {
+        id: entry[0],
+        name: item.name,
+        supportedParameters: item.supportedParameters,
+        cost,
+        // Cached prices can become stale. Requiring confirmation is safer than claiming "free".
+        pricingStatus: 'unknown',
+        input: item.input,
+        contextWindow:
+          Number.isSafeInteger(contextWindow) && contextWindow > 0 ? contextWindow : undefined,
+        maxTokens: Number.isSafeInteger(maxTokens) && maxTokens > 0 ? maxTokens : undefined,
+        reasoning: item.reasoning,
+      });
+    }
+    return metadata.size ? { metadata, updatedAt: String(value.updatedAt || '') } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** @param {OpenRouterModelMetadata} user @param {OpenRouterModelMetadata | undefined} publicEntry */
+function mergeOpenRouterMetadata(user, publicEntry) {
+  if (!publicEntry) return user;
+  const userValues = Object.fromEntries(
+    Object.entries(user).filter(([, value]) => value !== undefined),
+  );
+  return /** @type {OpenRouterModelMetadata} */ ({ ...publicEntry, ...userValues });
+}
+
+/** @param {boolean} force @param {AbortSignal} [signal] */
+async function refreshOpenRouterCatalog(force, signal = AbortSignal.timeout(10000)) {
+  if (!force && Date.now() - openRouterCapabilitiesCheckedAt < OPENROUTER_CAPABILITIES_TTL_MS)
+    return;
+  const credential = await credentials.read('openrouter');
+  if (credential?.type !== 'oauth')
+    throw new Error('Для каталога моделей требуется сохранённый вход OpenRouter.');
+  const auth = await runtime.getAuth('openrouter', { signal });
+  const access = auth?.auth.apiKey;
+  if (!access) throw new Error('OpenRouter OAuth refresh failed: access token is unavailable.');
+  const account = openRouterAccountKey(access);
+  openRouterAccount = account;
+  openRouterCatalog = { ...openRouterCatalog, status: 'refreshing', error: '' };
+  try {
+    const userModels = await fetchOpenRouterUserModels(access, signal);
+    /** @type {Map<string, OpenRouterModelMetadata> | undefined} */
+    let publicModels;
+    try {
+      publicModels = await fetchOpenRouterPublicModels(access, signal);
+      openRouterCapabilityError = '';
+    } catch (error) {
+      openRouterCapabilityError = cleanError(error);
+    }
+    openRouterMetadata = new Map(
+      [...userModels].map(([id, metadata]) => [
+        id,
+        mergeOpenRouterMetadata(metadata, publicModels?.get(id)),
+      ]),
+    );
+    registerOpenRouterModels(openRouterMetadata);
+    syncOpenRouterPricingTokens(openRouterMetadata);
+    const updatedAt = new Date().toISOString();
+    await saveOpenRouterCatalog(account, openRouterMetadata);
+    openRouterCatalog = {
+      status: openRouterCapabilityError ? 'partial' : 'current',
+      capabilityStatus: openRouterCapabilityError ? 'error' : 'current',
+      source: 'account',
+      updatedAt,
+      error: openRouterCapabilityError,
+    };
+    openRouterCapabilitiesCheckedAt = Date.now();
+  } catch (error) {
+    const credentialRejected = classifyOpenRouterError(error)?.code === 'unauthorized';
+    if (credentialRejected) reauthRequired.add('openrouter');
+    const cached = await loadOpenRouterCatalog(account);
+    if (cached && !reauthRequired.has('openrouter')) {
+      openRouterMetadata = cached.metadata;
+      registerOpenRouterModels(openRouterMetadata);
+      syncOpenRouterPricingTokens(openRouterMetadata);
+      openRouterCatalog = {
+        status: 'stale',
+        capabilityStatus: 'stale',
+        source: 'account_cache',
+        updatedAt: cached.updatedAt,
+        error: cleanError(error),
+      };
+    } else {
+      openRouterMetadata = new Map();
+      registerOpenRouterModels(openRouterMetadata);
+      openRouterPricingTokens.clear();
+      openRouterCatalog = {
+        status: 'error',
+        capabilityStatus: 'error',
+        source: 'none',
+        updatedAt: '',
+        error: cleanError(error),
+      };
+    }
+    openRouterCapabilitiesCheckedAt = 0;
+  }
+}
+/** @param {boolean} [forceOpenRouterCatalog] */
+async function status(forceOpenRouterCatalog = false) {
   const stored = await credentials.list();
   const claude = await getClaudeStatus(process.env, AbortSignal.timeout(15000));
-  return {
-    providers: allowed.map((id) => ({
-      id,
-      name: id === 'openai-codex' ? 'ChatGPT / Codex' : 'Claude',
-      connected: id === 'claude-code' ? claude.loggedIn : stored.some((c) => c.providerId === id),
-      models: runtime.getModels(id).map((m) => ({ id: m.id, name: m.name })),
-    })),
-  };
+  const hasOpenRouter = stored.some((credential) => credential.providerId === 'openrouter');
+  if (hasOpenRouter) await refreshOpenRouterCatalog(forceOpenRouterCatalog);
+  const providers = [];
+  for (const id of allowed) {
+    if (id === 'claude-code') {
+      providers.push({
+        id,
+        name: names[id],
+        connected: claude.loggedIn,
+        credentialStored: claude.loggedIn,
+        serviceStatus: claude.loggedIn ? 'available' : 'not_configured',
+        serviceAvailable: claude.loggedIn,
+        modelsAvailability: claude.loggedIn ? 'account' : 'not_authenticated',
+        models: runtime.getModels(id).map((m) => ({ id: m.id, name: m.name })),
+      });
+    } else {
+      const provider = await oauthProviderStatus({
+        id,
+        name: names[id],
+        runtime,
+        credentials,
+        stored: stored.some((c) => c.providerId === id),
+        reauthRequired: reauthRequired.has(id),
+        verified: verifiedProviders.has(id),
+        rejectedModelIds: [...(rejectedModels.get(id) || [])],
+        modelMetadata: id === 'openrouter' ? openRouterMetadata : undefined,
+        pricingConfirmations:
+          id === 'openrouter'
+            ? new Map(
+                [...openRouterPricingTokens].map(([modelId, value]) => [modelId, value.token]),
+              )
+            : undefined,
+      });
+      if (id === 'openrouter')
+        Object.assign(provider, {
+          catalog: openRouterCatalog,
+          modelsAvailability:
+            openRouterCatalog.source === 'account'
+              ? 'account_catalog'
+              : openRouterCatalog.source === 'account_cache'
+                ? 'stale_account_cache'
+                : provider.modelsAvailability,
+        });
+      providers.push(provider);
+    }
+  }
+  return { providers };
 }
 /**
  * @param {import('@earendil-works/pi-ai').AuthPrompt} request
@@ -148,8 +424,7 @@ function authPrompt(request, signal) {
       },
       reject,
     });
-    const { signal: _, ...safe } = request;
-    send({ type: 'auth_prompt', id, prompt: safe });
+    send({ type: 'auth_prompt', id, prompt: request });
   });
 }
 /** @param {AbortSignal} signal */
@@ -240,7 +515,7 @@ async function handle(message) {
   const id = message.id;
   try {
     if (message.type === 'status') {
-      send({ type: 'result', id, data: await status() });
+      send({ type: 'result', id, data: await status(message.forceCatalog === true) });
       return;
     }
     if (message.type === 'logout') {
@@ -258,8 +533,30 @@ async function handle(message) {
             code === 0 ? resolve(undefined) : reject(new Error('Не удалось выйти из Claude.')),
           );
         });
-      else if (message.provider === 'openai-codex') await runtime.logout(message.provider);
+      else if (['openai-codex', 'github-copilot', 'openrouter'].includes(message.provider))
+        await logoutOAuth(runtime, message.provider);
       else throw new Error('Неизвестный провайдер');
+      reauthRequired.delete(message.provider);
+      verifiedProviders.delete(message.provider);
+      rejectedModels.delete(message.provider);
+      if (message.provider === 'openrouter') {
+        runtime.unregisterProvider('openrouter');
+        openRouterMetadata = new Map();
+        openRouterAccount = '';
+        openRouterPricingTokens.clear();
+        openRouterCapabilitiesCheckedAt = 0;
+        openRouterCapabilityError = '';
+        openRouterCatalog = {
+          status: 'not_loaded',
+          capabilityStatus: 'not_loaded',
+          source: 'none',
+          updatedAt: '',
+          error: '',
+        };
+        await unlink(openRouterCatalogCachePath).catch((error) => {
+          if (/** @type {{code?: unknown}} */ (error).code !== 'ENOENT') throw error;
+        });
+      }
       send({ type: 'result', id, data: await status() });
       return;
     }
@@ -279,17 +576,29 @@ async function handle(message) {
             deviceId = 'urn:uuid:' + randomUUID();
             await writeFile(join(profile, 'device-id'), deviceId, { mode: 0o600 });
           }
-          await runtime.login(
+          await loginOAuth(
+            runtime,
             message.provider,
-            'oauth',
-            {
-              signal: controller.signal,
-              prompt: (p) => authPrompt(p, p.signal || controller.signal),
-              notify: (event) => send({ type: 'auth_event', event }),
-            },
-            { getDeviceId: () => deviceId },
+            controller.signal,
+            authPrompt,
+            /** @param {import('@earendil-works/pi-ai').AuthEvent} event */
+            (event) => send({ type: 'auth_event', event }),
+            () => deviceId,
           );
+          if (message.provider === 'openrouter') {
+            await refreshOpenRouterCatalog(true, controller.signal);
+            if (reauthRequired.has('openrouter'))
+              throw Object.assign(
+                new Error('OpenRouter returned HTTP 401 during catalog refresh.'),
+                {
+                  status: 401,
+                },
+              );
+          }
         }
+        reauthRequired.delete(message.provider);
+        verifiedProviders.add(message.provider);
+        rejectedModels.delete(message.provider);
         send({ type: 'result', id, data: await status() });
       } finally {
         clearTimeout(timer);
@@ -300,8 +609,38 @@ async function handle(message) {
     if (message.type === 'generate' || message.type === 'web_test') {
       if (job || loginController) throw new Error('Сначала заверши текущую операцию.');
       if (!allowed.includes(message.provider)) throw new Error('Выбери провайдера в настройках.');
+      if (reauthRequired.has(message.provider))
+        throw new Error(`OAuth refresh failed for ${message.provider}`);
+      if (['openai-codex', 'github-copilot', 'openrouter'].includes(message.provider)) {
+        const credential = await credentials.read(message.provider);
+        if (credential?.type !== 'oauth')
+          throw new Error(
+            `Authentication failed: OAuth credential is missing for ${message.provider}`,
+          );
+        const available = await runtime.getAvailable(message.provider);
+        if (!available.some((candidate) => candidate.id === message.model))
+          throw new Error(
+            'Выбранная модель недоступна для подключённого аккаунта. Обнови список или выполни вход заново.',
+          );
+      }
       const model = runtime.getModel(message.provider, message.model);
       if (!model) throw new Error('Выбранная модель не найдена. Обнови список в настройках.');
+      if (message.provider === 'openrouter' && !openRouterMetadata.has(model.id))
+        throw new Error(
+          'OpenRouter не подтвердил доступность и стоимость выбранной модели. Обнови каталог перед запросом.',
+        );
+      if (
+        message.provider === 'openrouter' &&
+        openRouterRequiresConfirmation(
+          model,
+          openRouterMetadata.get(model.id),
+          openRouterPricingTokens.get(model.id)?.token,
+          message.pricingConfirmation,
+        )
+      )
+        throw new Error(
+          'Выбор платной модели OpenRouter или модели с неизвестной стоимостью изменился и требует нового подтверждения.',
+        );
       /** @type {import('./types/contracts.d.mts').Job} */
       const active = {
         id,
@@ -378,8 +717,17 @@ async function handle(message) {
             active.session = s;
             if (active.cancelled) s.abort();
           },
+          allowFormatRetry:
+            message.provider === 'openrouter' &&
+            publicModel(model, openRouterMetadata.get(model.id)).pricing === 'free',
+          thinkingLevel:
+            message.provider === 'openrouter'
+              ? openRouterThinkingLevel(model, openRouterMetadata.get(model.id))
+              : 'off',
         });
         if (active.cancelled) throw new Error('Запрос остановлен.');
+        verifiedProviders.add(message.provider);
+        reauthRequired.delete(message.provider);
         send({ type: 'result', id, data });
       } finally {
         clearTimeout(timer);
@@ -390,7 +738,50 @@ async function handle(message) {
     }
     throw new Error('Неизвестная команда');
   } catch (e) {
-    send({ type: 'error', id, error: cleanError(e) });
+    const provider = 'provider' in message ? message.provider : undefined;
+    const openRouterError = provider === 'openrouter' ? classifyOpenRouterError(e) : undefined;
+    const rejectedCopilotModel = provider === 'github-copilot' && isCopilotModelRejectedError(e);
+    const rejectedOpenRouterModel = openRouterError?.code === 'model_unavailable';
+    const rejectedModel = rejectedCopilotModel || rejectedOpenRouterModel;
+    const authFailure =
+      provider !== undefined &&
+      ['openai-codex', 'github-copilot', 'openrouter'].includes(provider) &&
+      isOAuthCredentialError(e) &&
+      (provider !== 'openrouter' ||
+        openRouterError?.code === 'unauthorized' ||
+        openRouterError === undefined);
+    if (authFailure) reauthRequired.add(provider);
+    if (rejectedModel && provider !== undefined) {
+      const rejected = rejectedModels.get(provider) || new Set();
+      if ('model' in message) rejected.add(message.model);
+      rejectedModels.set(provider, rejected);
+      verifiedProviders.delete(provider);
+      if (provider === 'openrouter' && 'model' in message) {
+        openRouterMetadata.delete(message.model);
+        openRouterPricingTokens.delete(message.model);
+        registerOpenRouterModels(openRouterMetadata);
+        if (openRouterAccount)
+          await saveOpenRouterCatalog(openRouterAccount, openRouterMetadata).catch(() => {});
+      }
+    }
+    send({
+      type: 'error',
+      id,
+      error: rejectedCopilotModel
+        ? copilotModelRejectedMessage()
+        : openRouterError
+          ? openRouterError.message
+          : authFailure
+            ? reauthMessage(names[provider] || provider)
+            : cleanError(e),
+      reauthProvider: authFailure ? provider : undefined,
+      providerError: openRouterError?.code,
+      retryAfterSeconds: openRouterError?.retryAfterSeconds,
+      rateLimitScope: openRouterError?.rateLimitScope,
+      turnError: e instanceof Error && 'code' in e ? e.code : undefined,
+      rejectedModelProvider: rejectedModel ? provider : undefined,
+      rejectedModel: rejectedModel && 'model' in message ? message.model : undefined,
+    });
   }
 }
 createInterface({ input: process.stdin, crlfDelay: Infinity })

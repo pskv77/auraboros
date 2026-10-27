@@ -347,6 +347,5 @@ class FactCheckTests(base.WorkspaceCase):
                 self.assertEqual(families, {target})
             self.assertEqual(warnings, [])
         finally:
-            root.close()
-            engine.deleteLater()
-            base.app.processEvents()
+            base.close_qml_engine(engine, root)
+        self.assertEqual(warnings, [])

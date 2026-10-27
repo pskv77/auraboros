@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join, dirname, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
-import { parseResult, runTurn } from '../turn.mjs';
+import { finalizeTurn, parseResult, runTurn } from '../turn.mjs';
 
 test('invalid plans and invalid quiz answers are rejected', () => {
   assert.throws(() => parseResult('{"title":"x","lessons":[]}', 'plan'));
@@ -18,16 +18,107 @@ test('invalid plans and invalid quiz answers are rejected', () => {
       'lesson',
     ),
   );
-  const lesson = parseResult('Обычный ответ', 'lesson');
-  assert.ok('text' in lesson);
-  assert.equal(lesson.text, 'Обычный ответ');
+  assert.throws(() => parseResult('Обычный ответ', 'lesson'), {
+    code: 'text_instead_of_json',
+  });
+  assert.throws(
+    () => parseResult('Приватная учебная формулировка 7f8a', 'lesson'),
+    (error) => !String(/** @type {{message?: unknown}} */ (error).message).includes('7f8a'),
+  );
+  assert.throws(() => parseResult('{"title":"Шаг","text":"Ответ"', 'lesson'), {
+    code: 'invalid_json',
+  });
+  assert.throws(() => parseResult('{"title":"Шаг","text":"Ответ","complete":"нет"}', 'lesson'), {
+    code: 'invalid_schema',
+  });
+  const valid = parseResult('{"title":"Шаг","text":"Ответ","complete":false}', 'lesson');
+  assert.ok('complete' in valid);
+  assert.equal(valid.title, 'Шаг');
+  assert.equal(valid.text, 'Ответ');
+  assert.equal(valid.complete, false);
+  assert.equal(valid.factCheck?.status, 'unchecked');
+});
+
+test('incomplete completion and bounded format recovery remain distinct', async () => {
+  let incompletePrompts = 0;
+  const incompleteSession = {
+    messages: [
+      /** @type {import('@earendil-works/pi-ai').AssistantMessage} */ (
+        /** @type {unknown} */ ({ role: 'assistant', stopReason: 'length' })
+      ),
+    ],
+    getLastAssistantText: () => '{"title":"Шаг","text":"Осмысленный, но оборванный ответ',
+    setActiveToolsByName() {},
+    async prompt() {
+      incompletePrompts++;
+    },
+  };
+  await assert.rejects(
+    finalizeTurn(
+      /** @type {import('@earendil-works/pi-coding-agent').AgentSession} */ (
+        /** @type {unknown} */ (incompleteSession)
+      ),
+      'lesson',
+      undefined,
+      true,
+    ),
+    { code: 'incomplete' },
+  );
+  assert.equal(incompletePrompts, 0, 'a truncated response must never be retried automatically');
+
+  const valid = '{"title":"Шаг","text":"Исправленный ответ","complete":false}';
+  let attempts = 0;
+  let tools = ['research_web'];
+  const session = {
+    messages: [
+      /** @type {import('@earendil-works/pi-ai').AssistantMessage} */ (
+        /** @type {unknown} */ ({ role: 'assistant', stopReason: 'stop' })
+      ),
+    ],
+    getLastAssistantText: () => (attempts === 0 ? 'Обычный текст' : valid),
+    /** @param {string[]} next */
+    setActiveToolsByName(next) {
+      tools = next;
+    },
+    async prompt() {
+      attempts++;
+      this.messages.push(
+        /** @type {import('@earendil-works/pi-ai').AssistantMessage} */ (
+          /** @type {unknown} */ ({ role: 'assistant', stopReason: 'stop' })
+        ),
+      );
+    },
+  };
+  await assert.rejects(
+    finalizeTurn(
+      /** @type {import('@earendil-works/pi-coding-agent').AgentSession} */ (
+        /** @type {unknown} */ (session)
+      ),
+      'lesson',
+      undefined,
+      false,
+    ),
+    { code: 'text_instead_of_json' },
+  );
+  assert.equal(attempts, 0, 'paid or unknown-price requests must not retry automatically');
+  const result = await finalizeTurn(
+    /** @type {import('@earendil-works/pi-coding-agent').AgentSession} */ (
+      /** @type {unknown} */ (session)
+    ),
+    'lesson',
+    undefined,
+    true,
+  );
+  assert.equal(attempts, 1);
+  assert.deepEqual(tools, []);
+  assert.ok('text' in result && result.text === 'Исправленный ответ');
 });
 
 test('real Pi SDK streams from a local fixture and has no coding tools', async () => {
-  /** @type {{tools?: unknown[]} | undefined} */
+  /** @type {{tools?: unknown[], reasoning?: unknown} | undefined} */
   let requestBody;
   let calls = 0;
-  const response = JSON.stringify({
+  const validResponse = JSON.stringify({
     title: 'Шаг',
     text: 'Настоящий поток через Pi SDK.',
     complete: false,
@@ -59,7 +150,7 @@ test('real Pi SDK streams from a local fixture and has no coding tools', async (
       requestBody = JSON.parse(body);
       calls++;
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      for (const part of [response.slice(0, 60), response.slice(60)])
+      for (const part of [validResponse.slice(0, 60), validResponse.slice(60)])
         res.write(
           'data: ' +
             JSON.stringify({
@@ -144,6 +235,63 @@ test('real Pi SDK streams from a local fixture and has no coding tools', async (
     assert.ok(deltas.some((text) => text.includes('Поток') || text.includes('поток')));
     assert.ok(requestBody);
     assert.ok(!requestBody.tools || requestBody.tools.length === 0);
+
+    runtime.registerProvider('fixture-reasoning', {
+      baseUrl: `http://127.0.0.1:${address.port}/v1`,
+      api: 'openai-completions',
+      apiKey: 'fixture-not-a-real-key',
+      models: [
+        {
+          id: 'fixture-required-reasoning',
+          name: 'Required reasoning fixture',
+          api: 'openai-completions',
+          reasoning: true,
+          thinkingLevelMap: { off: null, minimal: 'minimal' },
+          input: ['text'],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: 32000,
+          maxTokens: 3000,
+          compat: { thinkingFormat: 'openrouter' },
+        },
+        {
+          id: 'fixture-no-reasoning',
+          name: 'No reasoning fixture',
+          api: 'openai-completions',
+          reasoning: false,
+          input: ['text'],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: 32000,
+          maxTokens: 3000,
+          compat: { thinkingFormat: 'openrouter' },
+        },
+      ],
+    });
+    const reasoningModel = runtime.getModel('fixture-reasoning', 'fixture-required-reasoning');
+    assert.ok(reasoningModel);
+    await runTurn({
+      runtime,
+      model: reasoningModel,
+      kind: 'test',
+      prompt: 'Reasoning payload',
+      system: 'Test',
+      cwd,
+      thinkingLevel: 'minimal',
+    });
+    assert.deepEqual(requestBody?.reasoning, { effort: 'minimal' });
+
+    const plainModel = runtime.getModel('fixture-reasoning', 'fixture-no-reasoning');
+    assert.ok(plainModel);
+    await runTurn({
+      runtime,
+      model: plainModel,
+      kind: 'test',
+      prompt: 'Plain payload',
+      system: 'Test',
+      cwd,
+      thinkingLevel: 'off',
+    });
+    assert.equal(requestBody?.reasoning, undefined);
+
     await assert.rejects(
       runTurn({
         runtime,
@@ -156,7 +304,7 @@ test('real Pi SDK streams from a local fixture and has no coding tools', async (
       }),
       /остановлен/,
     );
-    assert.equal(calls, 1, 'Cancellation before inference must not send a request');
+    assert.equal(calls, 3, 'Cancellation before inference must not send a request');
   } finally {
     await new Promise((done) => server.close(done));
     const childPath = relative(tempRoot, cwd);

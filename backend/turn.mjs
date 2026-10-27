@@ -7,6 +7,33 @@ import {
 import { learningFields } from './learning.mjs';
 import { FACTCHECK_PROMPT, SourceRegistry, validateFactCheck } from './factcheck.mjs';
 
+export class TurnOutputError extends Error {
+  /** @param {'text_instead_of_json' | 'invalid_json' | 'invalid_schema' | 'incomplete' | 'unsupported_completion'} code @param {string} message @param {boolean} [retryable] */
+  constructor(code, message, retryable = false) {
+    super(message);
+    this.name = 'TurnOutputError';
+    this.code = code;
+    this.retryable = retryable;
+  }
+}
+
+const outputError = {
+  text: () =>
+    new TurnOutputError(
+      'text_instead_of_json',
+      'Модель вернула обычный текст вместо обязательного JSON учебного сценария. Выбранная модель может не поддерживать надёжный структурированный ответ. Выбери другую модель или повтори запрос.',
+      true,
+    ),
+  json: () =>
+    new TurnOutputError(
+      'invalid_json',
+      'Модель вернула повреждённый JSON. Неполный результат не сохранён. Повтори запрос или выбери модель с надёжной поддержкой структурированных ответов.',
+      true,
+    ),
+  schema: (detail = 'Ответ модели не соответствует схеме учебного сценария.') =>
+    new TurnOutputError('invalid_schema', `${detail} Неполный результат не сохранён.`, true),
+};
+
 /**
  * @param {string} raw
  * @param {import('./types/contracts.d.mts').Kind} kind
@@ -26,18 +53,9 @@ export function parseResult(raw, kind, research) {
   try {
     value = JSON.parse(text);
   } catch {
-    if (kind === 'lesson' && !raw.trim().startsWith('{'))
-      return {
-        title: 'Продолжим',
-        text: raw,
-        complete: false,
-        ...learningFields({}),
-        factCheck: validateFactCheck(null, research?.registry || new SourceRegistry(), research),
-      };
-    throw new Error('Модель вернула некорректный формат. Повтори запрос.');
+    throw start >= 0 ? outputError.json() : outputError.text();
   }
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new Error('Модель вернула некорректный формат. Повтори запрос.');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw outputError.schema();
   const factCheck = validateFactCheck(
     value.factCheck,
     research?.registry || new SourceRegistry(),
@@ -52,7 +70,7 @@ export function parseResult(raw, kind, research) {
       !value.lessons.length ||
       value.lessons.length > 30
     )
-      throw new Error('План курса не прошёл проверку. Попробуй ещё раз.');
+      throw outputError.schema('План курса не прошёл проверку.');
     return {
       ...learningFields(value),
       factCheck,
@@ -60,13 +78,18 @@ export function parseResult(raw, kind, research) {
       summary: String(value.summary || '').slice(0, 3000),
       lessons: value.lessons.map((/** @type {{title: string, goal: string}} */ l) => {
         if (typeof l.title !== 'string' || !l.title.trim() || typeof l.goal !== 'string')
-          throw new Error('В плане есть урок без темы или цели.');
+          throw outputError.schema('В плане есть урок без темы или цели.');
         return { title: l.title.slice(0, 160), goal: l.goal.slice(0, 3000) };
       }),
     };
   }
-  if (typeof value.text !== 'string' || !value.text.trim())
-    throw new Error('Модель вернула пустой ответ.');
+  if (
+    typeof value.text !== 'string' ||
+    !value.text.trim() ||
+    (value.title !== undefined && (typeof value.title !== 'string' || !value.title.trim())) ||
+    (value.complete !== undefined && typeof value.complete !== 'boolean')
+  )
+    throw outputError.schema('Урок содержит некорректные поля title, text или complete.');
   /** @type {import('./types/contracts.d.mts').LessonResult} */
   const result = {
     ...learningFields(value),
@@ -88,7 +111,7 @@ export function parseResult(raw, kind, research) {
       q.correct >= q.options.length ||
       typeof q.explanation !== 'string'
     )
-      throw new Error('Тест содержит некорректные варианты ответа. Повтори запрос.');
+      throw outputError.schema('Тест содержит некорректные варианты ответа.');
     result.quiz = {
       question: q.question.slice(0, 4000),
       options: q.options.map((/** @type {string} */ o) => o.slice(0, 2000)),
@@ -136,6 +159,63 @@ export function parseResult(raw, kind, research) {
   return result;
 }
 
+/** @param {import('@earendil-works/pi-ai').AssistantMessage | undefined} last */
+function validateCompletion(last) {
+  if (!last) throw outputError.schema('Модель не вернула итоговый ответ.');
+  if (last.stopReason === 'error') throw new Error(last.errorMessage || 'Провайдер вернул ошибку.');
+  if (last.stopReason === 'aborted') throw new Error('Запрос остановлен.');
+  if (last.stopReason === 'length')
+    throw new TurnOutputError(
+      'incomplete',
+      'Ответ модели оборван из-за лимита длины. Неполный результат не сохранён. Повтори запрос или выбери модель с большим лимитом ответа.',
+    );
+  if (last.stopReason !== 'stop')
+    throw new TurnOutputError(
+      'unsupported_completion',
+      'Модель не завершила структурированный ответ поддерживаемым способом. Неполный результат не сохранён.',
+    );
+}
+
+const FORMAT_RETRY_PROMPT =
+  'Предыдущий ответ не прошёл проверку формата. Не вызывай инструменты повторно. Верни заново только один полный JSON-объект по исходной схеме, без markdown и дополнительного текста.';
+
+/**
+ * @param {import('@earendil-works/pi-coding-agent').AgentSession} session
+ * @param {import('./types/contracts.d.mts').Kind} kind
+ * @param {import('./research.mjs').Research | undefined} research
+ */
+function parseSessionResult(session, kind, research) {
+  const last = session.messages.findLast((m) => m.role === 'assistant');
+  validateCompletion(last);
+  return parseResult(session.getLastAssistantText() || '', kind, research);
+}
+
+/**
+ * @param {import('@earendil-works/pi-coding-agent').AgentSession} session
+ * @param {import('./types/contracts.d.mts').Kind} kind
+ * @param {import('./research.mjs').Research | undefined} research
+ */
+async function retryFormattedTurn(session, kind, research) {
+  session.setActiveToolsByName([]);
+  await session.prompt(FORMAT_RETRY_PROMPT, { expandPromptTemplates: false });
+  return parseSessionResult(session, kind, research);
+}
+
+/**
+ * @param {import('@earendil-works/pi-coding-agent').AgentSession} session
+ * @param {import('./types/contracts.d.mts').Kind} kind
+ * @param {import('./research.mjs').Research | undefined} research
+ * @param {boolean} allowFormatRetry
+ */
+export async function finalizeTurn(session, kind, research, allowFormatRetry) {
+  try {
+    return parseSessionResult(session, kind, research);
+  } catch (error) {
+    if (!(error instanceof TurnOutputError) || !error.retryable || !allowFormatRetry) throw error;
+    return retryFormattedTurn(session, kind, research);
+  }
+}
+
 /** @param {import('./types/contracts.d.mts').TurnOptions} options */
 export async function runTurn({
   runtime,
@@ -148,6 +228,8 @@ export async function runTurn({
   onSession,
   isCancelled,
   research,
+  allowFormatRetry = false,
+  thinkingLevel = 'off',
 }) {
   const settings = SettingsManager.inMemory({
     compaction: { enabled: false },
@@ -174,7 +256,7 @@ export async function runTurn({
     agentDir: cwd,
     modelRuntime: runtime,
     model,
-    thinkingLevel: 'off',
+    thinkingLevel,
     tools: kind === 'test' ? [] : ['load_skill', 'research_web'],
     customTools: kind === 'test' ? [] : research?.tools() || [],
     noTools: 'builtin',
@@ -220,11 +302,12 @@ export async function runTurn({
       if (!research.attempted)
         research.limitation = 'Модель не выполнила обязательную веб-проверку.';
     }
-    const last = session.messages.findLast((m) => m.role === 'assistant');
-    if (last?.stopReason === 'error')
-      throw new Error(last.errorMessage || 'Провайдер вернул ошибку.');
-    if (last?.stopReason === 'aborted') throw new Error('Запрос остановлен.');
-    return parseResult(session.getLastAssistantText() || '', kind, research);
+    try {
+      return parseSessionResult(session, kind, research);
+    } catch (error) {
+      if (!(error instanceof TurnOutputError) || !error.retryable || !allowFormatRetry) throw error;
+      return await retryFormattedTurn(session, kind, research);
+    }
   } finally {
     session.dispose();
   }

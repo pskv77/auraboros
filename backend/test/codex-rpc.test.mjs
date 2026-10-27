@@ -56,15 +56,24 @@ test(
       else request?.resolve(message.result);
     });
     /** @param {string} method @param {Record<string, unknown>} params */
-    const rpc = (method, params) =>
-      abortable(
-        new Promise((resolve, reject) => {
-          const id = ++serial;
-          pending.set(id, { resolve, reject });
-          child.send({ id, method, params });
-        }),
-        signal,
-      );
+    const rpc = async (method, params) => {
+      try {
+        return await abortable(
+          new Promise((resolve, reject) => {
+            const id = ++serial;
+            pending.set(id, { resolve, reject });
+            child.send({ id, method, params });
+          }),
+          signal,
+        );
+      } catch (error) {
+        if (signal.aborted)
+          throw new Error(`Codex fixture exceeded its 15-second deadline during ${method}.`, {
+            cause: error,
+          });
+        throw error;
+      }
+    };
     try {
       await rpc('initialize', {
         clientInfo: { name: 'auraboros_fixture', version: '0.0.1' },
@@ -73,6 +82,7 @@ test(
       context.diagnostic('Native initialize completed.');
       child.send({ method: 'initialized', params: {} });
       const catalog = await rpc('skills/list', { cwds: [cwd], forceReload: true });
+      context.diagnostic('Native skills/list completed.');
       const disabled = catalog.data.flatMap((/** @type {{skills: {path: string}[]}} */ entry) =>
         entry.skills.map((skill) => ({ path: skill.path, enabled: false })),
       );
@@ -118,7 +128,16 @@ test(
         child.onFailure(reject);
         child.onMessage((message) => resolve(message.pid));
       });
-      pid = await abortable(ready, AbortSignal.timeout(5000));
+      const readySignal = AbortSignal.timeout(5000);
+      try {
+        pid = await abortable(ready, readySignal);
+      } catch (error) {
+        if (readySignal.aborted)
+          throw new Error('Process-tree fixture did not report its child PID within 5 seconds.', {
+            cause: error,
+          });
+        throw error;
+      }
       assert.ok(pid > 0);
       controller.abort();
     } finally {

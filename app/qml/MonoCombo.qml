@@ -5,8 +5,9 @@ import QtQuick.Controls
 ComboBox {
     id: control
     readonly property bool menuOpen: popup.visible
+    readonly property string workspaceFont: workspace ? workspace.font : "JetBrainsMono Nerd Font"
     implicitHeight: 44
-    font.family: workspace.font
+    font.family: control.workspaceFont
     font.pixelSize: 12
     leftPadding: 14
     rightPadding: 35
@@ -22,7 +23,7 @@ ComboBox {
         radius: 5
     }
     indicator: Text {
-        font.family: workspace.font
+        font.family: control.workspaceFont
         x: control.width - 25
         anchors.verticalCenter: parent.verticalCenter
         text: "⌄"

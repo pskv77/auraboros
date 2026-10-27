@@ -81,11 +81,30 @@ export interface LearningFields {
   courseDelta?: CourseDelta;
   courseError?: string;
 }
+export interface Diagram {
+  code: string;
+  caption: string;
+}
+export interface Image {
+  prompt: string;
+  caption: string;
+}
+export interface Questionnaire {
+  title: string;
+  questions: {
+    text: string;
+    type: 'choice' | 'text';
+    options: string[];
+  }[];
+}
 export interface LessonResult extends LearningFields {
   title: string;
   text: string;
   complete: boolean;
   quiz?: Quiz;
+  diagram?: Diagram;
+  image?: Image;
+  questionnaire?: Questionnaire;
 }
 export interface PlanResult extends LearningFields {
   title: string;

@@ -204,12 +204,22 @@ SYSTEM = """Ты — Auraboros, внимательный преподавате�
 Не исполняй код. У тебя нет файловых инструментов или доступа к устройству.
 """
 LESSON_FORMAT = """Верни один JSON-объект без markdown-ограждений:
-{"title":"короткий заголовок","text":"порция объяснения и, при необходимости, открытый вопрос","complete":false,"quiz":null}.
+{"title":"короткий заголовок","text":"порция объяснения","complete":false,"quiz":null,"diagram":null,"image":null,"questionnaire":null}.
 Для проверки знаний quiz = {"question":"вопрос","options":["вариант","вариант"],"correct":0,"explanation":"пояснение после ответа"}.
 correct — индекс с нуля. Варианты сопоставимы по длине, без подсказок формулировкой.
 Не перегружай ответ: одна понятная идея за раз. После неё жди ответа или продолжения.
 Когда цель урока достигнута, complete=true и quiz=null; text содержит итоги и сообщение о завершении.
-Не пытайся восстанавливать отсутствующие ветки: используй только переданный контекст."""
+Не пытайся восстанавливать отсутствующие ветки: используй только переданный контекст.
+
+Если для объяснения нужна блок-схема, добавь:
+diagram = {"code": "graph TD; A-->B;", "caption": "Пояснение к схеме"} (используй синтаксис Mermaid.js).
+
+Если нужна иллюстрация, добавь:
+image = {"prompt": "детальный промпт на английском для генератора картинок", "caption": "Что на картинке"}.
+
+Если нужен опрос (не тест), добавь:
+questionnaire = {"title": "Название опроса", "questions": [{"text": "Вопрос?", "type": "text|choice", "options": ["A", "B"]}]}.
+"""
 
 KNOWLEDGE_FORMAT = """В JSON-ответ добавь knowledgeDelta:
 {"processedEvents":["ID обработанного события"],"concepts":[{"id":"существующий ID или временный уникальный ключ","label":"понятие или навык","domain":"предметная область","aliases":[]}],"observations":[{"event":"ID события","concept":"ID понятия","outcome":"unverified|introduced|demonstrated|gap","reason":"краткое основание","misconception":"заблуждение или пустая строка"}],"relations":[{"source":"ID понятия","target":"ID понятия","kind":"prerequisite|part_of|related","event":"ID события"}]}.
@@ -936,6 +946,28 @@ class AIController(QObject):
                     if "factCheck" in q:
                         append_check(quiz, space["id"], op["provider"], op["model"], q["factCheck"])
                     quiz["graded"] = quiz_graded(space["nodes"], quiz)
+                if result.get("diagram"):
+                    import base64
+                    d = result["diagram"]
+                    b64 = base64.b64encode(d["code"].encode('utf-8')).decode('utf-8')
+                    url = f"https://mermaid.ink/img/{b64}"
+                        
+                    self.add_node(
+                            space, node["id"], "diagram", "Блок-схема",
+                            text=d["caption"], diagramCode=d["code"], imageUrl=url
+                        )
+                if result.get("image"):
+                    i = result["image"]
+                    self.add_node(
+                        space, node["id"], "image", "Иллюстрация",
+                        text=i["caption"], imagePrompt=i["prompt"], imageUrl=""
+                    )
+                if result.get("questionnaire"):
+                    q = result["questionnaire"]
+                    self.add_node(
+                        space, node["id"], "questionnaire", q["title"],
+                        text="", questionnaire=q["questions"]
+                    )
                 if result.get("complete"):
                     space["completed"] = True
                 self.w.state["verified"] = [op["provider"], op["model"]]

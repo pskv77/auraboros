@@ -103,6 +103,36 @@ export function parseResult(raw, kind, research) {
     };
     result.complete = false;
   }
+
+  if (value.diagram) {
+    const d = value.diagram;
+    if (typeof d.code !== 'string') throw new Error('Некорректный код схемы');
+    result.diagram = {
+      code: d.code.slice(0, 10000),
+      caption: String(d.caption || '').slice(0, 500)
+    };
+  }
+
+  if (value.image) {
+    const i = value.image;
+    result.image = {
+      prompt: String(i.prompt || '').slice(0, 2000),
+      caption: String(i.caption || '').slice(0, 500)
+    };
+  }
+
+  if (value.questionnaire) {
+    const q = value.questionnaire;
+    if (!Array.isArray(q.questions)) throw new Error('Некорректный опросник');
+    result.questionnaire = {
+      title: String(q.title || 'Опрос').slice(0, 160),
+      questions: q.questions.map((/** @type {any} */ question) => ({
+        text: String(question.text || '').slice(0, 1000),
+        type: question.type === 'choice' ? 'choice' : 'text',
+        options: Array.isArray(question.options) ? question.options.map((/** @type {any} */ o) => String(o).slice(0, 200)) : []
+      })).slice(0, 20) 
+    };
+  }
   return result;
 }
 

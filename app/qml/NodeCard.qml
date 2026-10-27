@@ -42,20 +42,25 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 Text {
                     font.family: workspace.font
-                    text: card.node.kind === "quiz" ? "?" : card.node.kind === "user" || card.node.kind === "draft"
-                                                      ? "↗" : "✦"
+                    text: card.node.kind === "quiz" ? "?" 
+                        : card.node.kind === "diagram" ? "⊞"
+                        : card.node.kind === "image" ? "▨"
+                        : card.node.kind === "questionnaire" ? "☑"
+                        : card.node.kind === "user" || card.node.kind === "draft" ? "↗" 
+                        : "✦"
                     color: "#7d7d7d"
                     font.pixelSize: 13
                 }
                 Text {
                     font.family: workspace.font
-                    text: card.node.kind === "quiz" ? "ПРОВЕРКА ПОНИМАНИЯ" : card.node.kind
-                                                      === "draft" ? "НОВЫЙ ВОПРОС" : card.node.kind
-                                                                    === "user" ? "ТВОЙ ВОПРОС" :
-                                                                                 card.node.kind
-                                                                                 === "context"
-                                                                                 ? "ОТПРАВНАЯ ТОЧКА" :
-                                                                                   "AURABOROS"
+                    text: card.node.kind === "quiz" ? "ПРОВЕРКА ПОНИМАНИЯ" 
+                        : card.node.kind === "diagram" ? "БЛОК-СХЕМА"
+                        : card.node.kind === "image" ? "ИЗОБРАЖЕНИЕ"
+                        : card.node.kind === "questionnaire" ? "ОПРОСНИК"
+                        : card.node.kind === "draft" ? "НОВЫЙ ВОПРОС" 
+                        : card.node.kind === "user" ? "ТВОЙ ВОПРОС" 
+                        : card.node.kind === "context" ? "ОТПРАВНАЯ ТОЧКА" 
+                        : "AURABOROS"
                     color: "#6e6e6e"
                     font.pixelSize: 9
                     font.letterSpacing: 1.7
@@ -99,7 +104,7 @@ Rectangle {
         Text {
             font.family: workspace.font
             Layout.fillWidth: true
-            visible: card.node.kind !== "draft" && !card.editing
+            visible: card.node.kind !== "draft" && !card.editing && card.node.text !== ""
             text: card.node.status === "streaming" && ai.stream.node === card.node.id ? (
                                                                                             ai.stream.text
                                                                                             || "Думаю…") :
@@ -174,6 +179,7 @@ Rectangle {
                 onClicked: card.board.section = "courses"
             }
         }
+        
         ColumnLayout {
             visible: card.node.kind === "quiz"
             Layout.fillWidth: true
@@ -267,6 +273,109 @@ Rectangle {
                 lineHeight: 1.5
             }
         }
+
+        ColumnLayout {
+            visible: card.node.kind === "diagram"
+            Layout.fillWidth: true
+            spacing: 8
+            
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 250
+                color: "#111111"
+                radius: 6
+                clip: true
+                
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    source: card.node.imageUrl || ""
+                    fillMode: Image.PreserveAspectFit
+                    visible: card.node.imageUrl !== ""
+                    
+                    BusyIndicator {
+                        anchors.centerIn: parent
+                        running: parent.status === Image.Loading
+                        visible: running
+                    }
+                }
+                
+                Text {
+                    visible: card.node.imageUrl === ""
+                    anchors.centerIn: parent
+                    text: "Код схемы:\n" + (card.node.diagramCode || "")
+                    color: "#888888"
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
+                }
+            }
+            Text {
+                font.family: workspace.font
+                Layout.fillWidth: true
+                visible: card.node.text !== ""
+                text: card.node.text
+                color: "#a6a6a6"
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        ColumnLayout {
+            visible: card.node.kind === "image"
+            Layout.fillWidth: true
+            spacing: 8
+            
+            Image {
+                Layout.fillWidth: true
+                Layout.preferredHeight: width * 0.6
+                source: card.node.imageUrl || ""
+                fillMode: Image.PreserveAspectFit
+                visible: card.node.imageUrl !== ""
+            }
+            Text {
+                visible: card.node.imageUrl === ""
+                Layout.fillWidth: true
+                text: "Ожидает генерации по промпту: " + (card.node.imagePrompt || "")
+                color: "#888888"
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        ColumnLayout {
+            visible: card.node.kind === "questionnaire"
+            Layout.fillWidth: true
+            spacing: 12
+            
+            Repeater {
+                model: card.node.questionnaire || []
+                delegate: ColumnLayout {
+                    required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    spacing: 6
+                    
+                    Text {
+                        font.family: workspace.font
+                        Layout.fillWidth: true
+                        text: (index + 1) + ". " + modelData.text
+                        color: "#dddddd"
+                        font.pixelSize: 14
+                        wrapMode: Text.WordWrap
+                    }
+                    
+                    Repeater {
+                        model: modelData.type === "choice" ? modelData.options : []
+                        delegate: ActionButton {
+                            text: modelData
+                            quiet: true
+                            onClicked: console.log("Ответ на вопрос", index, ":", modelData)
+                        }
+                    }
+                }
+            }
+        }
+
         RowLayout {
             Layout.fillWidth: true
             visible: card.node.kind !== "draft" && !card.editing

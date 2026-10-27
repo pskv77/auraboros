@@ -196,6 +196,17 @@ class State(TypedDict):
 class Model(TypedDict):
     id: str
     name: str
+    label: NotRequired[str]
+    pricing: NotRequired[Literal["free", "paid", "unknown"]]
+    price: NotRequired[str]
+    cost: NotRequired[dict[str, float | None]]
+    capabilities: NotRequired[list[str]]
+    supportedParameters: NotRequired[list[str]]
+    structuredOutput: NotRequired[Literal["supported", "unsupported", "unknown"]]
+    contextWindow: NotRequired[int | None]
+    maxTokens: NotRequired[int | None]
+    pricingConfirmation: NotRequired[str]
+    reasoningMode: NotRequired[Literal["required", "supported", "unsupported", "unknown"]]
 
 
 class Provider(TypedDict):
@@ -208,6 +219,7 @@ class Provider(TypedDict):
     serviceAvailable: NotRequired[bool | None]
     modelsAvailability: NotRequired[str]
     rejectedModelIds: NotRequired[list[str]]
+    catalog: NotRequired[JsonObject]
 
 
 class Bridge(Protocol):

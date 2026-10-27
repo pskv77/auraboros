@@ -18,6 +18,13 @@ ScrollView {
                                    || {
                                        models: []
                                    }
+    readonly property var catalogData: pages.selectedProvider.catalog || ({})
+    readonly property var paidConfirmationData: pages.aiData.paidConfirmation || ({})
+    readonly property bool pricingConfirmationRequired: pages.aiData.pricingConfirmationRequired
+                                                        === true
+    property var selectedModelData: pages.selectedProvider.models.find(m => m.id
+                                                                            === pages.aiData.selectedModel)
+                                    || null
     contentWidth: availableWidth
     contentHeight: content.implicitHeight + 150
     clip: true
@@ -83,6 +90,14 @@ ScrollView {
                 onClicked: {
                     pages.board.section = "settings";
                     pages.controller.login("claude-code");
+                }
+            }
+            ActionButton {
+                text: "OpenRouter ↗"
+                enabled: !pages.aiData.busy
+                onClicked: {
+                    pages.board.section = "settings";
+                    pages.controller.login("openrouter");
                 }
             }
         }
@@ -199,7 +214,9 @@ ScrollView {
             displayText: currentIndex < 0 ? "Выбери провайдера" : currentText
             onActivated: index => {
                 let p = pages.aiData.providers[index];
-                if (p.models.length)
+                if (p.id === "openrouter")
+                    pages.controller.selectProvider(p.id);
+                else if (p.models.length)
                     pages.controller.select(p.id, p.models[0].id);
                 else
                     pages.controller.refresh();
@@ -209,15 +226,118 @@ ScrollView {
             objectName: "model-select"
             visible: pages.board.section === "settings"
             Layout.fillWidth: true
-            enabled: !pages.aiData.busy
+            enabled: !pages.aiData.busy && pages.selectedProvider.connected === true
             model: pages.selectedProvider.models
-            textRole: "name"
+            textRole: pages.selectedProvider.id === "openrouter" ? "label" : "name"
             valueRole: "id"
             currentIndex: pages.selectedProvider.models.findIndex(m => m.id
                                                                        === pages.aiData.selectedModel)
-            displayText: currentIndex < 0 ? "Список появится после проверки подключений" :
-                                            currentText
+            displayText: !pages.selectedProvider.connected ? "Сначала подключи аккаунт" :
+                                                             currentIndex < 0
+                                                             ? "Выбери доступную модель" :
+                                                               currentText
             onActivated: pages.controller.select(pages.aiData.selectedProvider, currentValue)
+        }
+        Text {
+            font.family: pages.workspaceFont
+            visible: pages.board.section === "settings" && pages.selectedProvider.id
+                     === "openrouter" && !!pages.selectedModelData
+            Layout.fillWidth: true
+            text: pages.selectedModelData ? pages.selectedModelData.id + "\n" + (
+                                                pages.selectedModelData.capabilities || []).join(
+                                                ", ") + " · " + (pages.selectedModelData.price
+                                                                 || "стоимость неизвестна") + (
+                                                pages.selectedModelData.contextWindow
+                                                ? " · контекст "
+                                                  + pages.selectedModelData.contextWindow.toLocaleString(
+                                                      ) : "") + (
+                                                pages.selectedModelData.reasoningMode
+                                                === "required" ? " · reasoning обязателен" : "") :
+                                            ""
+            textFormat: Text.PlainText
+            color: "#858585"
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+            lineHeight: 1.4
+        }
+        Text {
+            objectName: "openrouter-catalog-error"
+            font.family: pages.workspaceFont
+            visible: pages.board.section === "settings" && pages.selectedProvider.id
+                     === "openrouter" && (pages.catalogData.status === "error"
+                                          || pages.catalogData.status === "partial"
+                                          || pages.catalogData.status === "stale")
+            Layout.fillWidth: true
+            text: (pages.catalogData.status === "stale"
+                   ? "Не удалось обновить каталог; показан сохранённый каталог этого аккаунта. " :
+                     pages.catalogData.status === "partial"
+                     ? "Каталог моделей обновлён, но сведения о возможностях OpenRouter недоступны. " :
+                       "Каталог OpenRouter не удалось обновить; подтверждённый аккаунтный список недоступен. ")
+                  + (pages.catalogData.error || "")
+            textFormat: Text.PlainText
+            color: "#c1a078"
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+        }
+        Text {
+            font.family: pages.workspaceFont
+            visible: pages.board.section === "settings" && pages.selectedProvider.id
+                     === "openrouter" && !!pages.catalogData.updatedAt
+            Layout.fillWidth: true
+            text: "Каталог обновлён: " + (pages.catalogData.updatedAt || "")
+            textFormat: Text.PlainText
+            color: "#666666"
+            font.pixelSize: 10
+            wrapMode: Text.WordWrap
+        }
+        Text {
+            objectName: "openrouter-structured-warning"
+            font.family: pages.workspaceFont
+            visible: pages.board.section === "settings" && pages.selectedProvider.id
+                     === "openrouter" && !!pages.selectedModelData
+                     && pages.selectedModelData.structuredOutput === "unsupported"
+            Layout.fillWidth: true
+            text: "Эта модель не поддерживает response_format: OpenRouter не гарантирует JSON. Модель остаётся доступной, но Auraboros будет строго проверять структуру планов, уроков и тестов; для бесплатной модели возможна одна безопасная попытка исправить формат."
+            textFormat: Text.PlainText
+            color: "#c1a078"
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+        }
+        ColumnLayout {
+            objectName: "openrouter-price-confirmation"
+            property bool confirmationCondition: pages.board.section === "settings"
+                                                 && pages.pricingConfirmationRequired
+            visible: confirmationCondition
+            Layout.fillWidth: true
+            spacing: 10
+            Text {
+                font.family: pages.workspaceFont
+                Layout.fillWidth: true
+                text: pages.paidConfirmationData.pricing === "paid" ? "Платная модель OpenRouter: "
+                                                                      + pages.paidConfirmationData.name
+                                                                      + ". " + pages.paidConfirmationData.price
+                                                                      + ". Запросы могут расходовать средства аккаунта." :
+                                                                      "OpenRouter не предоставил достоверную стоимость модели "
+                                                                      + (pages.paidConfirmationData.name
+                                                                         || "") + ". Подтверди выбор, только если принимаешь возможные расходы."
+                textFormat: Text.PlainText
+                color: "#c1a078"
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+            }
+            RowLayout {
+                ActionButton {
+                    text: "Подтвердить выбор"
+                    primary: true
+                    enabled: !pages.aiData.busy
+                    onClicked: pages.controller.confirmPaidModel()
+                }
+                ActionButton {
+                    text: "Отмена"
+                    enabled: !pages.aiData.busy
+                    onClicked: pages.controller.cancelPaidModel()
+                }
+            }
         }
         RowLayout {
             visible: pages.board.section === "settings"

@@ -35,7 +35,11 @@ ApplicationWindow {
                                                                                                connected:
                                                                                                false,
                                                                                                verified: false,
+                                                                                               pricingConfirmationRequired:
+                                                                                               false,
                                                                                                webAccess:
+                                                                                               {},
+                                                                                               paidConfirmation:
                                                                                                {}
                                                                                            })
     readonly property var aiStream: aiController && aiController.stream ? aiController.stream : ({})

@@ -72,6 +72,10 @@ class Node(TypedDict):
     factChecks: NotRequired[list[FactCheckRecord]]
     reliability: NotRequired[str]
     graded: NotRequired[bool]
+    diagramCode: NotRequired[str]      
+    imageUrl: NotRequired[str]         
+    imagePrompt: NotRequired[str]      
+    questionnaire: NotRequired[list[dict]] 
 
 
 class Course(TypedDict):

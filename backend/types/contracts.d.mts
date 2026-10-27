@@ -104,6 +104,8 @@ export interface TurnOptions {
   onSession?: (session: AgentSession) => void;
   isCancelled?: () => boolean;
   research?: import('../research.mjs').Research;
+  allowFormatRetry?: boolean;
+  thinkingLevel?: import('@earendil-works/pi-ai').ModelThinkingLevel;
 }
 export interface Job {
   id: string;
@@ -119,14 +121,21 @@ export interface Pending {
 export type Command =
   | { type: 'host_reply' | 'auth_reply'; id: string; value: unknown; error?: string }
   | { type: 'cancel' }
-  | { type: 'status'; id: string }
+  | { type: 'status'; id: string; forceCatalog?: boolean }
   | { type: 'login' | 'logout'; id: string; provider: string }
-  | { type: 'web_test'; id: string; provider: string; model: string }
+  | {
+      type: 'web_test';
+      id: string;
+      provider: string;
+      model: string;
+      pricingConfirmation?: string | null;
+    }
   | {
       type: 'generate';
       id: string;
       provider: string;
       model: string;
+      pricingConfirmation?: string | null;
       kind: Kind;
       prompt: string;
       system: string;

@@ -6,12 +6,13 @@ Button {
     property bool primary: false
     property bool quiet: false
     property color accent: "#e6e6e6"
+    readonly property string workspaceFont: workspace ? workspace.font : "JetBrainsMono Nerd Font"
     implicitHeight: 34
     leftPadding: 12
     rightPadding: 12
     hoverEnabled: true
     font.pixelSize: 11
-    font.family: workspace.font
+    font.family: control.workspaceFont
     font.weight: Font.Normal
     contentItem: Text {
         text: control.text

@@ -299,16 +299,18 @@ export function providerSearch(options) {
     await mkdir(cwd);
     await mkdir(home);
     try {
-      return options.provider === 'openai-codex'
-        ? await searchCodex({
-            cwd,
-            home,
-            model: options.model,
-            input,
-            signal,
-            tokens: options.tokens,
-          })
-        : await searchClaude({ cwd, model: options.model, input, signal });
+      if (options.provider === 'openai-codex')
+        return await searchCodex({
+          cwd,
+          home,
+          model: options.model,
+          input,
+          signal,
+          tokens: options.tokens,
+        });
+      if (options.provider === 'claude-code')
+        return await searchClaude({ cwd, model: options.model, input, signal });
+      throw new Error('Веб-проверка для выбранного провайдера пока недоступна.');
     } finally {
       // temp comes directly from mkdtemp under the app-owned profile.
       await rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

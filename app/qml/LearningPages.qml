@@ -5,14 +5,26 @@ import QtQuick.Layouts
 
 ScrollView {
     id: pages
+    objectName: "learning-scroll"
     required property var board
+    readonly property var controller: pages.board.aiController
+    readonly property var aiData: pages.board.aiData
+    readonly property var workspaceController: pages.board.workspaceController
+    readonly property string workspaceFont: pages.board.workspaceFont
     property var workspaceState: pages.board.workspaceState
     property var plan: pages.workspaceState.draftPlan || null
-    property var selectedProvider: ai.data.providers.find(p => p.id === ai.data.selectedProvider)
+    property var selectedProvider: pages.aiData.providers.find(p => p.id
+                                                                    === pages.aiData.selectedProvider)
                                    || {
-
                                        models: []
                                    }
+    readonly property var catalogData: pages.selectedProvider.catalog || ({})
+    readonly property var paidConfirmationData: pages.aiData.paidConfirmation || ({})
+    readonly property bool pricingConfirmationRequired: pages.aiData.pricingConfirmationRequired
+                                                        === true
+    property var selectedModelData: pages.selectedProvider.models.find(m => m.id
+                                                                            === pages.aiData.selectedModel)
+                                    || null
     contentWidth: availableWidth
     contentHeight: content.implicitHeight + 150
     clip: true
@@ -23,7 +35,7 @@ ScrollView {
         y: pages.board.section === "welcome" ? 100 : 60
         spacing: 26
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
             visible: pages.board.section === "welcome"
             text: "Знания.\nБез границ."
             color: "#eeeeee"
@@ -32,7 +44,7 @@ ScrollView {
             font.weight: Font.Medium
         }
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
             visible: pages.board.section !== "welcome"
             text: pages.board.section === "courses" ? "Мои курсы" : pages.board.section === "settings"
                                                       ? "Подключения" : pages.board.section
@@ -45,7 +57,7 @@ ScrollView {
             font.weight: Font.Medium
         }
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
             Layout.fillWidth: true
             text: pages.board.section === "welcome"
                   ? "Подключи свой аккаунт AI, выбери цель — и начни учиться.\nКурсы и история останутся на этом устройстве." :
@@ -66,18 +78,26 @@ ScrollView {
             ActionButton {
                 text: "Продолжить с ChatGPT"
                 primary: true
-                enabled: !ai.data.busy
+                enabled: !pages.aiData.busy
                 onClicked: {
                     pages.board.section = "settings";
-                    ai.login("openai-codex");
+                    pages.controller.login("openai-codex");
                 }
             }
             ActionButton {
                 text: "Войти в Claude ↗"
-                enabled: !ai.data.busy
+                enabled: !pages.aiData.busy
                 onClicked: {
                     pages.board.section = "settings";
-                    ai.login("claude-code");
+                    pages.controller.login("claude-code");
+                }
+            }
+            ActionButton {
+                text: "OpenRouter ↗"
+                enabled: !pages.aiData.busy
+                onClicked: {
+                    pages.board.section = "settings";
+                    pages.controller.login("openrouter");
                 }
             }
         }
@@ -85,40 +105,67 @@ ScrollView {
             visible: pages.board.section === "welcome"
             text: "Пока осмотреться"
             leftPadding: 0
-            onClicked: ai.skip()
+            onClicked: pages.controller.skip()
         }
         Repeater {
-            model: pages.board.section === "settings" ? ai.data.providers : []
+            model: pages.board.section === "settings" ? pages.aiData.providers : []
             delegate: ColumnLayout {
                 id: providerEntry
                 required property var modelData
                 Layout.fillWidth: true
                 spacing: 12
                 Text {
-                    font.family: workspace.font
+                    font.family: pages.workspaceFont
                     text: providerEntry.modelData.name
                     color: "#d8d8d8"
                     font.pixelSize: 20
                 }
                 Text {
-                    font.family: workspace.font
-                    text: providerEntry.modelData.connected ? "Вход сохранён" :
-                                                              "Аккаунт не подключён"
+                    font.family: pages.workspaceFont
+                    text: providerEntry.modelData.serviceStatus === "model_rejected" ? (
+                                                                                           providerEntry.modelData.models.length
+                                                                                           ? "Вход сохранён · выбранная модель недоступна" :
+                                                                                             "Вход сохранён · доступных ручных моделей не осталось") :
+                                                                                       providerEntry.modelData.serviceStatus
+                                                                                       === "reauth_required"
+                                                                                       ? "Требуется повторный вход" :
+                                                                                         providerEntry.modelData.serviceStatus
+                                                                                         === "refresh_required"
+                                                                                         ? "Вход сохранён · токен обновится при запросе" :
+                                                                                           providerEntry.modelData.serviceStatus
+                                                                                           === "available"
+                                                                                           ? "Подключение подтверждено" :
+                                                                                             providerEntry.modelData.credentialStored
+                                                                                             ? "Вход сохранён · доступ ещё не проверен" :
+                                                                                               "Аккаунт не подключён"
                     color: "#777777"
                     font.pixelSize: 11
                 }
+                Text {
+                    objectName: providerEntry.modelData.id === "github-copilot"
+                                ? "copilot-restriction" : ""
+                    font.family: pages.workspaceFont
+                    visible: providerEntry.modelData.id === "github-copilot"
+                             && providerEntry.modelData.serviceStatus === "model_rejected"
+                    Layout.fillWidth: true
+                    text: "GitHub Copilot отклонил выбранную модель. На тарифах Free и Student доступен только автоматический выбор модели, который текущая версия Auraboros не поддерживает. На других тарифах модель также может быть недоступна или ограничена настройками аккаунта. Данные входа сохранены."
+                    color: "#a58d6d"
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                    lineHeight: 1.4
+                }
                 RowLayout {
                     ActionButton {
-                        text: providerEntry.modelData.connected ? "Войти заново ↗" :
-                                                                  "Войти через браузер ↗"
-                        enabled: !ai.data.busy
-                        onClicked: ai.login(providerEntry.modelData.id)
+                        text: providerEntry.modelData.credentialStored ? "Войти заново ↗" :
+                                                                         "Войти через браузер ↗"
+                        enabled: !pages.aiData.busy
+                        onClicked: pages.controller.login(providerEntry.modelData.id)
                     }
                     ActionButton {
-                        visible: providerEntry.modelData.connected
+                        visible: providerEntry.modelData.credentialStored
                         text: "Выйти"
-                        enabled: !ai.data.busy
-                        onClicked: ai.logout(providerEntry.modelData.id)
+                        enabled: !pages.aiData.busy
+                        onClicked: pages.controller.logout(providerEntry.modelData.id)
                     }
                 }
                 Item {
@@ -127,13 +174,27 @@ ScrollView {
             }
         }
         AuthPanel {
-            visible: pages.board.section === "settings" && (!!ai.data.auth.message || !
-                                                            !ai.data.auth.promptId)
+            controller: pages.controller
+            fontFamily: pages.workspaceFont
+            visible: pages.board.section === "settings" && (!!pages.aiData.auth.message || !
+                                                            !pages.aiData.auth.promptId)
 
             Layout.fillWidth: true
         }
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
+            visible: pages.board.section === "settings" && pages.aiData.selectedProvider
+                     === "github-copilot" && pages.selectedProvider.serviceStatus
+                     !== "model_rejected"
+            Layout.fillWidth: true
+            text: "Copilot Free и Student поддерживают только Auto. Pi SDK в этой версии Auraboros не поддерживает Auto; ручные модели работают только на аккаунтах, которым GitHub разрешает их выбор."
+            color: "#8d806f"
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+            lineHeight: 1.4
+        }
+        Text {
+            font.family: pages.workspaceFont
             visible: pages.board.section === "settings"
             text: "МОДЕЛЬ ДЛЯ ОБУЧЕНИЯ"
             color: "#686868"
@@ -144,55 +205,161 @@ ScrollView {
             objectName: "provider-select"
             visible: pages.board.section === "settings"
             Layout.fillWidth: true
-            enabled: !ai.data.busy
-            model: ai.data.providers
+            enabled: !pages.aiData.busy
+            model: pages.aiData.providers
             textRole: "name"
             valueRole: "id"
-            currentIndex: ai.data.providers.findIndex(p => p.id === ai.data.selectedProvider)
+            currentIndex: pages.aiData.providers.findIndex(p => p.id
+                                                                === pages.aiData.selectedProvider)
             displayText: currentIndex < 0 ? "Выбери провайдера" : currentText
             onActivated: index => {
-                let p = ai.data.providers[index];
-                if (p.models.length)
-                    ai.select(p.id, p.models[0].id);
+                let p = pages.aiData.providers[index];
+                if (p.id === "openrouter")
+                    pages.controller.selectProvider(p.id);
+                else if (p.models.length)
+                    pages.controller.select(p.id, p.models[0].id);
                 else
-                    ai.refresh();
+                    pages.controller.refresh();
             }
         }
         MonoCombo {
             objectName: "model-select"
             visible: pages.board.section === "settings"
             Layout.fillWidth: true
-            enabled: !ai.data.busy
+            enabled: !pages.aiData.busy && pages.selectedProvider.connected === true
             model: pages.selectedProvider.models
-            textRole: "name"
+            textRole: pages.selectedProvider.id === "openrouter" ? "label" : "name"
             valueRole: "id"
             currentIndex: pages.selectedProvider.models.findIndex(m => m.id
-                                                                       === ai.data.selectedModel)
-            displayText: currentIndex < 0 ? "Список появится после проверки подключений" :
-                                            currentText
-            onActivated: ai.select(ai.data.selectedProvider, currentValue)
+                                                                       === pages.aiData.selectedModel)
+            displayText: !pages.selectedProvider.connected ? "Сначала подключи аккаунт" :
+                                                             currentIndex < 0
+                                                             ? "Выбери доступную модель" :
+                                                               currentText
+            onActivated: pages.controller.select(pages.aiData.selectedProvider, currentValue)
+        }
+        Text {
+            font.family: pages.workspaceFont
+            visible: pages.board.section === "settings" && pages.selectedProvider.id
+                     === "openrouter" && !!pages.selectedModelData
+            Layout.fillWidth: true
+            text: pages.selectedModelData ? pages.selectedModelData.id + "\n" + (
+                                                pages.selectedModelData.capabilities || []).join(
+                                                ", ") + " · " + (pages.selectedModelData.price
+                                                                 || "стоимость неизвестна") + (
+                                                pages.selectedModelData.contextWindow
+                                                ? " · контекст "
+                                                  + pages.selectedModelData.contextWindow.toLocaleString(
+                                                      ) : "") + (
+                                                pages.selectedModelData.reasoningMode
+                                                === "required" ? " · reasoning обязателен" : "") :
+                                            ""
+            textFormat: Text.PlainText
+            color: "#858585"
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+            lineHeight: 1.4
+        }
+        Text {
+            objectName: "openrouter-catalog-error"
+            font.family: pages.workspaceFont
+            visible: pages.board.section === "settings" && pages.selectedProvider.id
+                     === "openrouter" && (pages.catalogData.status === "error"
+                                          || pages.catalogData.status === "partial"
+                                          || pages.catalogData.status === "stale")
+            Layout.fillWidth: true
+            text: (pages.catalogData.status === "stale"
+                   ? "Не удалось обновить каталог; показан сохранённый каталог этого аккаунта. " :
+                     pages.catalogData.status === "partial"
+                     ? "Каталог моделей обновлён, но сведения о возможностях OpenRouter недоступны. " :
+                       "Каталог OpenRouter не удалось обновить; подтверждённый аккаунтный список недоступен. ")
+                  + (pages.catalogData.error || "")
+            textFormat: Text.PlainText
+            color: "#c1a078"
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+        }
+        Text {
+            font.family: pages.workspaceFont
+            visible: pages.board.section === "settings" && pages.selectedProvider.id
+                     === "openrouter" && !!pages.catalogData.updatedAt
+            Layout.fillWidth: true
+            text: "Каталог обновлён: " + (pages.catalogData.updatedAt || "")
+            textFormat: Text.PlainText
+            color: "#666666"
+            font.pixelSize: 10
+            wrapMode: Text.WordWrap
+        }
+        Text {
+            objectName: "openrouter-structured-warning"
+            font.family: pages.workspaceFont
+            visible: pages.board.section === "settings" && pages.selectedProvider.id
+                     === "openrouter" && !!pages.selectedModelData
+                     && pages.selectedModelData.structuredOutput === "unsupported"
+            Layout.fillWidth: true
+            text: "Эта модель не поддерживает response_format: OpenRouter не гарантирует JSON. Модель остаётся доступной, но Auraboros будет строго проверять структуру планов, уроков и тестов; для бесплатной модели возможна одна безопасная попытка исправить формат."
+            textFormat: Text.PlainText
+            color: "#c1a078"
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+        }
+        ColumnLayout {
+            objectName: "openrouter-price-confirmation"
+            property bool confirmationCondition: pages.board.section === "settings"
+                                                 && pages.pricingConfirmationRequired
+            visible: confirmationCondition
+            Layout.fillWidth: true
+            spacing: 10
+            Text {
+                font.family: pages.workspaceFont
+                Layout.fillWidth: true
+                text: pages.paidConfirmationData.pricing === "paid" ? "Платная модель OpenRouter: "
+                                                                      + pages.paidConfirmationData.name
+                                                                      + ". " + pages.paidConfirmationData.price
+                                                                      + ". Запросы могут расходовать средства аккаунта." :
+                                                                      "OpenRouter не предоставил достоверную стоимость модели "
+                                                                      + (pages.paidConfirmationData.name
+                                                                         || "") + ". Подтверди выбор, только если принимаешь возможные расходы."
+                textFormat: Text.PlainText
+                color: "#c1a078"
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+            }
+            RowLayout {
+                ActionButton {
+                    text: "Подтвердить выбор"
+                    primary: true
+                    enabled: !pages.aiData.busy
+                    onClicked: pages.controller.confirmPaidModel()
+                }
+                ActionButton {
+                    text: "Отмена"
+                    enabled: !pages.aiData.busy
+                    onClicked: pages.controller.cancelPaidModel()
+                }
+            }
         }
         RowLayout {
             visible: pages.board.section === "settings"
             ActionButton {
                 text: "Проверить ответ модели ↗"
                 primary: true
-                enabled: ai.data.connected && !ai.data.busy
-                onClicked: ai.test()
+                enabled: pages.aiData.connected && !pages.aiData.busy
+                onClicked: pages.controller.test()
             }
             ActionButton {
                 text: "Обновить"
-                enabled: !ai.data.busy
-                onClicked: ai.refresh()
+                enabled: !pages.aiData.busy
+                onClicked: pages.controller.refresh()
             }
             ActionButton {
                 text: "Создать курс ↗"
-                enabled: ai.data.connected && !ai.data.busy
+                enabled: pages.aiData.connected && !pages.aiData.busy
                 onClicked: pages.board.section = "builder"
             }
         }
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
             visible: pages.board.section === "settings"
             text: "ШРИФТ"
             color: "#686868"
@@ -208,13 +375,14 @@ ScrollView {
                 id: fontChoice
                 objectName: "font-select"
                 Layout.fillWidth: true
-                model: workspace.fonts()
-                currentIndex: Math.max(0, fontChoice.model.indexOf(workspace.font))
-                displayText: workspace.font
-                onActivated: workspace.chooseFont(currentText)
+                model: pages.workspaceController ? pages.workspaceController.fonts() : []
+                currentIndex: Math.max(0, fontChoice.model.indexOf(pages.workspaceFont))
+                displayText: pages.workspaceFont
+                onActivated: if (pages.workspaceController)
+                                 pages.workspaceController.chooseFont(currentText)
             }
             Text {
-                font.family: workspace.font
+                font.family: pages.workspaceFont
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
                 text: "Съешь ещё этих мягких булок — ↗ ✦ ⠿ ✓ ✎ ⌄ ⌘ ▤ ◎ □ − × ·"
@@ -225,8 +393,8 @@ ScrollView {
             }
         }
         Text {
-            font.family: workspace.font
-            visible: pages.board.section === "settings" && ai.data.verified
+            font.family: pages.workspaceFont
+            visible: pages.board.section === "settings" && pages.aiData.verified
             text: "✓ Выбранная модель успешно ответила."
             color: "#c2c2c2"
             font.pixelSize: 12
@@ -235,23 +403,23 @@ ScrollView {
             objectName: "check-web-access"
             visible: pages.board.section === "settings"
             text: "Проверить веб-доступ ↗"
-            enabled: ai.data.connected && !ai.data.busy
-            onClicked: ai.testWeb()
+            enabled: pages.aiData.connected && !pages.aiData.busy
+            onClicked: pages.controller.testWeb()
         }
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
             visible: pages.board.section === "settings"
             Layout.fillWidth: true
-            text: ai.data.webAccess.available === true
+            text: pages.aiData.webAccess.available === true
                   ? "✓ Поиск и чтение источников подтверждены для выбранной модели." :
-                    "Веб-доступ не подтверждён. " + (ai.data.webAccess.limitation
+                    "Веб-доступ не подтверждён. " + (pages.aiData.webAccess.limitation
                                                      || "Проверяется отдельно от обычного ответа модели.")
             color: "#999999"
             font.pixelSize: 12
             wrapMode: Text.WordWrap
         }
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
             visible: pages.board.section === "settings"
             Layout.fillWidth: true
             text: "Доступ к конкретной модели проверяется настоящим запросом.\nClaude работает через официальный Claude Code; действуют условия и лимиты твоего аккаунта.\n\nДАННЫЕ НА УСТРОЙСТВЕ\n"
@@ -269,7 +437,7 @@ ScrollView {
                 Layout.fillWidth: true
                 spacing: 14
                 Text {
-                    font.family: workspace.font
+                    font.family: pages.workspaceFont
                     text: courseEntry.modelData.demo ? "ДЕМОНСТРАЦИОННЫЙ КУРС" : (
                                                            courseEntry.modelData.type
                                                            || "КУРС").toUpperCase()
@@ -278,7 +446,7 @@ ScrollView {
                     font.letterSpacing: 1.2
                 }
                 Text {
-                    font.family: workspace.font
+                    font.family: pages.workspaceFont
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     text: courseEntry.modelData.title
@@ -287,7 +455,7 @@ ScrollView {
                     wrapMode: Text.WordWrap
                 }
                 Text {
-                    font.family: workspace.font
+                    font.family: pages.workspaceFont
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     text: courseEntry.modelData.goal || ""
@@ -297,7 +465,7 @@ ScrollView {
                     lineHeight: 1.4
                 }
                 Text {
-                    font.family: workspace.font
+                    font.family: pages.workspaceFont
                     visible: !!courseEntry.modelData.adaptationReason
                     Layout.fillWidth: true
                     text: "МАРШРУТ ОБНОВЛЁН\n" + (courseEntry.modelData.adaptationReason || "")
@@ -307,6 +475,7 @@ ScrollView {
                     wrapMode: Text.WordWrap
                 }
                 FactCheckPanel {
+                    board: pages.board
                     Layout.fillWidth: true
                     records: courseEntry.modelData.factCheck ? [
                                                                    {
@@ -330,12 +499,12 @@ ScrollView {
                                   + lessonLink.modelData.title + " ↗"
                             leftPadding: 0
                             onClicked: {
-                                workspace.activate(lessonLink.modelData.id);
+                                pages.workspaceController.activate(lessonLink.modelData.id);
                                 pages.board.section = "space";
                             }
                         }
                         Text {
-                            font.family: workspace.font
+                            font.family: pages.workspaceFont
                             Layout.fillWidth: true
                             visible: !!lessonLink.modelData.adaptationReason
                             text: (lessonLink.modelData.skipped ? "Пропущен: " : "") + (
@@ -348,7 +517,7 @@ ScrollView {
                     }
                 }
                 Text {
-                    font.family: workspace.font
+                    font.family: pages.workspaceFont
                     visible: pages.workspaceState.spaces.some(s => s.course
                                                                    === courseEntry.modelData.id
                                                                    && s.sublesson)
@@ -367,7 +536,7 @@ ScrollView {
                         text: "↳ " + modelData.title
                         leftPadding: 0
                         onClicked: {
-                            workspace.activate(modelData.id);
+                            pages.workspaceController.activate(modelData.id);
                             pages.board.section = "space";
                         }
                     }
@@ -418,14 +587,15 @@ ScrollView {
             Layout.fillWidth: true
             model: ["Мастер-класс", "Стандартный курс", "Глобальный курс"]
             currentIndex: 1
-            enabled: !ai.data.busy
+            enabled: !pages.aiData.busy
         }
         ActionButton {
             visible: pages.board.section === "builder" && !pages.plan
             text: "Предложить план ↗"
             primary: true
-            enabled: courseGoal.text.trim().length > 0 && !ai.data.busy
-            onClicked: ai.plan(courseTitle.text, courseGoal.text, courseType.currentText)
+            enabled: courseGoal.text.trim().length > 0 && !pages.aiData.busy
+            onClicked: pages.controller.plan(courseTitle.text, courseGoal.text,
+                                             courseType.currentText)
         }
         TextField {
             visible: pages.board.section === "builder" && !!pages.plan
@@ -435,14 +605,14 @@ ScrollView {
             color: "#dddddd"
             padding: 15
             font.pixelSize: 19
-            onTextEdited: ai.renamePlan(text)
+            onTextEdited: pages.controller.renamePlan(text)
             background: Rectangle {
                 color: "#101010"
                 radius: 5
             }
         }
         Text {
-            font.family: workspace.font
+            font.family: pages.workspaceFont
             visible: pages.board.section === "builder" && !!pages.plan
             Layout.fillWidth: true
             textFormat: Text.PlainText
@@ -461,7 +631,7 @@ ScrollView {
                 Layout.fillWidth: true
                 spacing: 10
                 Text {
-                    font.family: workspace.font
+                    font.family: pages.workspaceFont
                     text: "УРОК " + (planEntry.index + 1)
                     color: "#686868"
                     font.pixelSize: 9
@@ -473,7 +643,7 @@ ScrollView {
                     text: planEntry.modelData.title
                     color: "#cccccc"
                     padding: 14
-                    onTextEdited: ai.updatePlan(planEntry.index, "title", text)
+                    onTextEdited: pages.controller.updatePlan(planEntry.index, "title", text)
                     background: Rectangle {
                         color: "#101010"
                         radius: 5
@@ -487,7 +657,7 @@ ScrollView {
                     padding: 14
                     wrapMode: TextEdit.Wrap
                     onTextChanged: if (text !== planEntry.modelData.goal)
-                                       ai.updatePlan(planEntry.index, "goal", text)
+                                       pages.controller.updatePlan(planEntry.index, "goal", text)
                     background: Rectangle {
                         color: "#0c0c0c"
                         radius: 5
@@ -499,10 +669,11 @@ ScrollView {
             visible: pages.board.section === "builder" && !!pages.plan
             text: "Создать курс и открыть первый урок ↗"
             primary: true
-            enabled: !ai.data.busy
-            onClicked: ai.acceptPlan()
+            enabled: !pages.aiData.busy
+            onClicked: pages.controller.acceptPlan()
         }
         FactCheckPanel {
+            board: pages.board
             visible: pages.board.section === "builder" && !!pages.plan
             Layout.fillWidth: true
             records: pages.plan && pages.plan.factCheck ? [

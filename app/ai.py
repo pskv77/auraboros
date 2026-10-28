@@ -70,7 +70,7 @@ class CredentialVault:
             return data.get(provider) if provider is not None else None
         if op == "list":
             return [dict(providerId=k, type=v["type"]) for k, v in data.items()]
-        if provider != "openai-codex":
+        if provider not in ("openai-codex", "github-copilot", "openrouter"):
             raise ValueError("Неизвестное хранилище провайдера.")
         if op == "write":
             data[provider] = value
@@ -125,6 +125,7 @@ class PiProcess(QObject):
                     "CLAUDE_CODE_OAUTH",
                     "CLAUDE_CODE_USE_",
                     "OPENAI_",
+                    "COPILOT_",
                     "PI_CLAUDE_",
                     "CLAUDE_CONFIG_DIR",
                 )
@@ -207,12 +208,22 @@ SYSTEM = """Ты — Auraboros, внимательный преподавате�
 Никогда не пытайся угадать знания ученика, всегда используй поиск.
 """
 LESSON_FORMAT = """Верни один JSON-объект без markdown-ограждений:
-{"title":"короткий заголовок","text":"порция объяснения и, при необходимости, открытый вопрос","complete":false,"quiz":null}.
+{"title":"короткий заголовок","text":"порция объяснения","complete":false,"quiz":null,"diagram":null,"image":null,"questionnaire":null}.
 Для проверки знаний quiz = {"question":"вопрос","options":["вариант","вариант"],"correct":0,"explanation":"пояснение после ответа"}.
 correct — индекс с нуля. Варианты сопоставимы по длине, без подсказок формулировкой.
 Не перегружай ответ: одна понятная идея за раз. После неё жди ответа или продолжения.
 Когда цель урока достигнута, complete=true и quiz=null; text содержит итоги и сообщение о завершении.
-Не пытайся восстанавливать отсутствующие ветки: используй только переданный контекст."""
+Не пытайся восстанавливать отсутствующие ветки: используй только переданный контекст.
+
+Если для объяснения нужна блок-схема, добавь:
+diagram = {"code": "graph TD; A-->B;", "caption": "Пояснение к схеме"} (используй синтаксис Mermaid.js).
+
+Если нужна иллюстрация, добавь:
+image = {"prompt": "детальный промпт на английском для генератора картинок", "caption": "Что на картинке"}.
+
+Если нужен опрос (не тест), добавь:
+questionnaire = {"title": "Название опроса", "questions": [{"text": "Вопрос?", "type": "text|choice", "options": ["A", "B"]}]}.
+"""
 
 KNOWLEDGE_FORMAT = """В JSON-ответ добавь knowledgeDelta:
 {"processedEvents":["ID обработанного события"],"concepts":[{"id":"существующий ID или временный уникальный ключ","label":"понятие или навык","domain":"предметная область","aliases":[]}],"observations":[{"event":"ID события","concept":"ID понятия","outcome":"unverified|introduced|demonstrated|gap","reason":"краткое основание","misconception":"заблуждение или пустая строка"}],"relations":[{"source":"ID понятия","target":"ID понятия","kind":"prerequisite|part_of|related","event":"ID события"}]}.
@@ -248,10 +259,46 @@ class AIController(QObject):
         self.bridge: Bridge = bridge
         self.operation: JsonObject | None = None
         self.providers: list[Provider] = [
-            dict(id="openai-codex", name="ChatGPT / Codex", connected=False, models=[]),
-            dict(id="claude-code", name="Claude", connected=False, models=[]),
+            dict(
+                id="openai-codex",
+                name="ChatGPT / Codex",
+                connected=False,
+                credentialStored=False,
+                serviceStatus="not_configured",
+                serviceAvailable=False,
+                models=[],
+            ),
+            dict(
+                id="github-copilot",
+                name="GitHub Copilot",
+                connected=False,
+                credentialStored=False,
+                serviceStatus="not_configured",
+                serviceAvailable=False,
+                models=[],
+            ),
+            dict(
+                id="openrouter",
+                name="OpenRouter",
+                connected=False,
+                credentialStored=False,
+                serviceStatus="not_configured",
+                serviceAvailable=False,
+                models=[],
+            ),
+            dict(
+                id="claude-code",
+                name="Claude",
+                connected=False,
+                credentialStored=False,
+                serviceStatus="not_configured",
+                serviceAvailable=False,
+                models=[],
+            ),
         ]
         self.auth: JsonObject = {}
+        self.pending_paid_model: JsonObject = {}
+        self.confirmed_paid_models: dict[tuple[str, str], str] = {}
         self.stream_data: JsonObject = {}
         self.stream_timer = QTimer(self)
         self.stream_timer.setSingleShot(True)
@@ -264,15 +311,48 @@ class AIController(QObject):
     def view_data(self) -> JsonObject:
         settings = self.w.state.get("settings", {})
         provider = settings.get("provider", "")
+        model = settings.get("model", "")
+        selected_model = next(
+            (
+                candidate
+                for candidate_provider in self.providers
+                if candidate_provider["id"] == provider
+                for candidate in candidate_provider["models"]
+                if candidate["id"] == model
+            ),
+            None,
+        )
+        confirmation: JsonObject = {}
+        pricing_token = selected_model.get("pricingConfirmation") if selected_model else None
+        if (
+            provider == "openrouter"
+            and selected_model
+            and selected_model.get("pricing") != "free"
+            and (
+                not isinstance(pricing_token, str)
+                or not pricing_token
+                or self.confirmed_paid_models.get((provider, model)) != pricing_token
+            )
+        ):
+            confirmation = dict(provider=provider, model=model, **selected_model)
+        payment_confirmed = not confirmation
         return dict(
             providers=self.providers,
             selectedProvider=provider,
-            selectedModel=settings.get("model", ""),
+            selectedModel=model,
             busy=self.operation is not None,
             operation=(self.operation or {}).get("label", ""),
             auth=self.auth,
-            connected=any(p["id"] == provider and p["connected"] for p in self.providers),
-            verified=self.w.state.get("verified") == [provider, settings.get("model")],
+            connected=payment_confirmed
+            and any(
+                p["id"] == provider
+                and p["connected"]
+                and any(m["id"] == model for m in p["models"])
+                for p in self.providers
+            ),
+            verified=self.w.state.get("verified") == [provider, model],
+            pricingConfirmationRequired=bool(confirmation),
+            paidConfirmation=confirmation,
             webAccess=self.w.state.get("webAccess", {})
             if self.w.state.get("webAccess", {}).get("selection")
             == [provider, settings.get("model")]
@@ -294,11 +374,31 @@ class AIController(QObject):
         if self.operation:
             self.w.notice.emit("Дождись ответа или останови текущую операцию.")
             return False
+        if self.view_data()["pricingConfirmationRequired"]:
+            self.navigate.emit("settings")
+            self.w.notice.emit("Подтверди выбор платной модели OpenRouter перед запросом.")
+            return False
         if not self.view_data()["connected"] or not self.view_data()["selectedModel"]:
             self.navigate.emit("settings")
             self.w.notice.emit("Подключи аккаунт и выбери модель.")
             return False
         return True
+
+    def pricing_confirmation(self, provider: str, model: str) -> str | None:
+        if provider != "openrouter":
+            return None
+        token = self.confirmed_paid_models.get((provider, model))
+        selected = next(
+            (
+                candidate
+                for candidate_provider in self.providers
+                if candidate_provider["id"] == provider
+                for candidate in candidate_provider["models"]
+                if candidate["id"] == model
+            ),
+            None,
+        )
+        return token if selected and token == selected.get("pricingConfirmation") else None
 
     def request(self, command: str, **payload: Any) -> None:
         if self.operation:
@@ -316,12 +416,18 @@ class AIController(QObject):
 
     @Slot()
     def refresh(self) -> None:
-        self.request("status", label="Проверяю подключения…")
+        self.request("status", forceCatalog=True, label="Проверяю подключения…")
 
     @Slot(str)
     def login(self, provider: str) -> None:
         self.w.state.pop("verified", None)
         self.w.state.pop("webAccess", None)
+        self.confirmed_paid_models = {
+            selection: token
+            for selection, token in self.confirmed_paid_models.items()
+            if selection[0] != provider
+        }
+        self.pending_paid_model = {}
         self.auth = dict(message="Заверши вход в открывшемся браузере.")
         self.request("login", provider=provider, label="Вход в аккаунт…")
 
@@ -329,19 +435,134 @@ class AIController(QObject):
     def logout(self, provider: str) -> None:
         self.w.state.pop("verified", None)
         self.w.state.pop("webAccess", None)
+        self.confirmed_paid_models = {
+            selection: token
+            for selection, token in self.confirmed_paid_models.items()
+            if selection[0] != provider
+        }
+        if self.pending_paid_model.get("provider") == provider:
+            self.pending_paid_model = {}
         self.request("logout", provider=provider, label="Выход из аккаунта…")
 
     @Slot(str, str)
     def select(self, provider: str, model: str) -> None:
         if self.operation:
             return
-        if any(
-            p["id"] == provider and any(m["id"] == model for m in p["models"])
-            for p in self.providers
-        ):
+        selected_provider = next(
+            (candidate for candidate in self.providers if candidate["id"] == provider), None
+        )
+        if not selected_provider or not selected_provider.get("connected"):
+            self.w.notice.emit("Сначала подключи аккаунт этого провайдера.")
+            return
+        selected = next(
+            (
+                candidate
+                for candidate in selected_provider["models"]
+                if candidate["id"] == model
+            ),
+            None,
+        )
+        if selected and provider == "openrouter" and selected.get("pricing") != "free":
+            previous = dict(self.w.state.get("settings", {}))
+            self.w.state["settings"] = dict(provider=provider, model=model)
+            self.w.state.pop("verified", None)
+            self.w.state.pop("webAccess", None)
+            self.pending_paid_model = dict(
+                provider=provider, model=model, previousSettings=previous, **selected
+            )
+            self.w.save()
+            self.changed.emit()
+            return
+        if selected:
+            self.pending_paid_model = {}
             self.w.state["settings"] = dict(provider=provider, model=model)
             self.w.save()
             self.changed.emit()
+
+    @Slot(str)
+    def selectProvider(self, provider: str) -> None:
+        if self.operation:
+            return
+        selected = next(
+            (candidate for candidate in self.providers if candidate["id"] == provider), None
+        )
+        if not selected or not selected.get("connected"):
+            self.w.notice.emit("Сначала подключи аккаунт этого провайдера.")
+            return
+        self.pending_paid_model = {}
+        self.w.state["settings"] = dict(provider=provider, model="")
+        self.w.state.pop("verified", None)
+        self.w.state.pop("webAccess", None)
+        self.w.save()
+        self.changed.emit()
+
+    @Slot()
+    def confirmPaidModel(self) -> None:
+        confirmation = self.view_data().get("paidConfirmation", {})
+        provider = confirmation.get("provider")
+        model = confirmation.get("model")
+        if provider != "openrouter" or not model:
+            return
+        selected = next(
+            (
+                candidate
+                for candidate_provider in self.providers
+                if candidate_provider["id"] == provider and candidate_provider.get("connected")
+                for candidate in candidate_provider["models"]
+                if candidate["id"] == model
+            ),
+            None,
+        )
+        token = selected.get("pricingConfirmation") if selected else None
+        if not selected or not isinstance(token, str) or not token:
+            self.changed.emit()
+            return
+        if self.w.state.get("settings") != {"provider": provider, "model": model}:
+            self.pending_paid_model = {}
+            self.changed.emit()
+            return
+        self.confirmed_paid_models[(provider, model)] = token
+        self.pending_paid_model = {}
+        self.w.state.pop("verified", None)
+        self.w.state.pop("webAccess", None)
+        self.w.save()
+        self.changed.emit()
+
+    @Slot()
+    def cancelPaidModel(self) -> None:
+        previous = self.pending_paid_model.get("previousSettings", {})
+        self.pending_paid_model = {}
+        if previous.get("provider") and previous.get("model"):
+            self.w.state["settings"] = dict(
+                provider=previous["provider"], model=previous["model"]
+            )
+        else:
+            provider = next(
+                (
+                    item
+                    for item in self.providers
+                    if item["id"] == "openrouter" and item.get("connected")
+                ),
+                None,
+            )
+            free = (
+                next(
+                    (
+                        model
+                        for model in provider.get("models", [])
+                        if model.get("pricing") == "free"
+                    ),
+                    None,
+                )
+                if provider
+                else None
+            )
+            if free:
+                self.w.state["settings"] = dict(provider="openrouter", model=free["id"])
+            elif self.w.state.get("settings", {}).get("provider") == "openrouter":
+                self.w.state.pop("settings", None)
+        self.w.save()
+        self.changed.emit()
 
     @Slot(str)
     def authReply(self, value: str) -> None:
@@ -387,6 +608,9 @@ class AIController(QObject):
                 "web_test",
                 provider=settings["provider"],
                 model=settings["model"],
+                pricingConfirmation=self.pricing_confirmation(
+                    settings["provider"], settings["model"]
+                ),
                 context=dict(provider=settings["provider"], model=settings["model"]),
                 label="Проверяю веб-доступ провайдера…",
             )
@@ -438,6 +662,9 @@ class AIController(QObject):
             kind=mode,
             provider=settings["provider"],
             model=settings["model"],
+            pricingConfirmation=self.pricing_confirmation(
+                settings["provider"], settings["model"]
+            ),
             system=SYSTEM
             + ("\n" + LESSON_FORMAT if mode == "lesson" else "")
             + ("\n" + KNOWLEDGE_FORMAT if mode in ("lesson", "plan") else ""),
@@ -840,11 +1067,66 @@ class AIController(QObject):
                         self.stream_timer.start()
             return
         if kind == "error":
+            reauth_provider = event.get("reauthProvider")
+            if reauth_provider:
+                for provider in self.providers:
+                    if provider["id"] == reauth_provider:
+                        provider.update(
+                            connected=False,
+                            credentialStored=True,
+                            serviceStatus="reauth_required",
+                            serviceAvailable=False,
+                            models=[],
+                        )
+                        break
+                self.w.state.setdefault("connections", {})[reauth_provider] = False
+            rejected_provider = event.get("rejectedModelProvider")
+            rejected_model = event.get("rejectedModel")
+            if rejected_provider and rejected_model:
+                remaining_models = []
+                for provider in self.providers:
+                    if provider["id"] == rejected_provider:
+                        remaining_models = [
+                            model
+                            for model in provider.get("models", [])
+                            if model["id"] != rejected_model
+                        ]
+                        rejected = list(
+                            dict.fromkeys(
+                                provider.get("rejectedModelIds", []) + [rejected_model]
+                            )
+                        )
+                        provider.update(
+                            connected=True,
+                            credentialStored=True,
+                            serviceStatus="model_rejected",
+                            serviceAvailable=None,
+                            models=remaining_models,
+                            rejectedModelIds=rejected,
+                        )
+                        break
+                self.w.state.setdefault("connections", {})[rejected_provider] = True
+                settings = self.w.state.get("settings", {})
+                if (
+                    settings.get("provider") == rejected_provider
+                    and settings.get("model") == rejected_model
+                ):
+                    self.w.state.pop("verified", None)
             self.failure(event.get("error", "Ошибка провайдера."))
             return
         if kind != "result":
             return
         result = event["data"]
+        if op.get("provider"):
+            for provider in self.providers:
+                if provider["id"] == op["provider"]:
+                    provider.update(
+                        connected=True,
+                        credentialStored=True,
+                        serviceStatus="available",
+                        serviceAvailable=True,
+                    )
+                    break
         if op["kind"] in ("status", "login", "logout"):
             self.providers = result["providers"]
             settings = self.w.state.get("settings", {})
@@ -859,12 +1141,27 @@ class AIController(QObject):
             if selected is None:
                 selected = next((p for p in self.providers if p["connected"]), None)
             if selected and selected["models"]:
-                model = (
-                    settings.get("model", "")
-                    if any(m["id"] == settings.get("model") for m in selected["models"])
-                    else selected["models"][0]["id"]
+                current = next(
+                    (
+                        candidate
+                        for candidate in selected["models"]
+                        if candidate["id"] == settings.get("model")
+                    ),
+                    None,
                 )
-                self.w.state["settings"] = dict(provider=selected["id"], model=model)
+                candidate = current
+                if candidate is None and selected["id"] != "openrouter":
+                    candidate = selected["models"][0]
+                if candidate:
+                    self.w.state["settings"] = dict(
+                        provider=selected["id"], model=candidate["id"]
+                    )
+            selected_settings = self.w.state.get("settings", {})
+            if self.pending_paid_model and (
+                self.pending_paid_model.get("provider") != selected_settings.get("provider")
+                or self.pending_paid_model.get("model") != selected_settings.get("model")
+            ):
+                self.pending_paid_model = {}
             self.w.state["connections"] = {p["id"]: p["connected"] for p in self.providers}
             if op["kind"] == "login":
                 self.w.state["onboarded"] = True
@@ -954,6 +1251,28 @@ class AIController(QObject):
                     if "factCheck" in q:
                         append_check(quiz, space["id"], op["provider"], op["model"], q["factCheck"])
                     quiz["graded"] = quiz_graded(space["nodes"], quiz)
+                if result.get("diagram"):
+                    import base64
+                    d = result["diagram"]
+                    b64 = base64.b64encode(d["code"].encode('utf-8')).decode('utf-8')
+                    url = f"https://mermaid.ink/img/{b64}"
+                        
+                    self.add_node(
+                            space, node["id"], "diagram", "Блок-схема",
+                            text=d["caption"], diagramCode=d["code"], imageUrl=url
+                        )
+                if result.get("image"):
+                    i = result["image"]
+                    self.add_node(
+                        space, node["id"], "image", "Иллюстрация",
+                        text=i["caption"], imagePrompt=i["prompt"], imageUrl=""
+                    )
+                if result.get("questionnaire"):
+                    q = result["questionnaire"]
+                    self.add_node(
+                        space, node["id"], "questionnaire", q["title"],
+                        text="", questionnaire=q["questions"]
+                    )
                 if result.get("complete"):
                     space["completed"] = True
                 self.w.state["verified"] = [op["provider"], op["model"]]

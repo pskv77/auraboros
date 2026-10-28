@@ -7,7 +7,9 @@ Item {
     id: page
     objectName: "knowledge-page"
     required property var board
-    property var graph: workspace.knowledge
+    readonly property var workspaceController: page.board.workspaceController
+    readonly property string workspaceFont: page.board.workspaceFont
+    property var graph: page.board.workspaceKnowledge
     property string selectedId: ""
     property var selected: graph.concepts.find(c => c.id === selectedId) || null
     property var statusKeys: ["", "unverified", "learning", "demonstrated", "gap"]
@@ -39,7 +41,8 @@ Item {
         }[key] || "";
     }
     function saveCamera() {
-        workspace.knowledgeCamera(panX, panY, zoom);
+        if (workspaceController)
+            workspaceController.knowledgeCamera(panX, panY, zoom);
     }
     function zoomAt(px, py, next) {
         next = Math.max(0.25, Math.min(1.8, next));
@@ -78,13 +81,13 @@ Item {
         width: parent.width - 60
         spacing: 12
         Text {
-            font.family: workspace.font
+            font.family: page.workspaceFont
             text: "Граф знаний"
             color: "#dedede"
             font.pixelSize: 28
         }
         Text {
-            font.family: workspace.font
+            font.family: page.workspaceFont
             Layout.fillWidth: true
             text: page.graph.error || (page.graph.pending ? "Ожидают анализа: " + page.graph.pending
                                                             + ". Обновятся при следующем AI-запросе в соответствующей ветке." :
@@ -254,7 +257,7 @@ Item {
                         width: parent.width - 28
                         spacing: 7
                         Text {
-                            font.family: workspace.font
+                            font.family: page.workspaceFont
                             width: parent.width
                             text: conceptCard.modelData.domain
                             textFormat: Text.PlainText
@@ -263,7 +266,7 @@ Item {
                             elide: Text.ElideRight
                         }
                         Text {
-                            font.family: workspace.font
+                            font.family: page.workspaceFont
                             width: parent.width
                             text: conceptCard.modelData.label
                             textFormat: Text.PlainText
@@ -272,7 +275,7 @@ Item {
                             elide: Text.ElideRight
                         }
                         Text {
-                            font.family: workspace.font
+                            font.family: page.workspaceFont
                             text: page.statusText(conceptCard.modelData.status)
                             color: conceptCard.modelData.status === "gap" ? "#ffffff" : "#a0a0a0"
                             font.pixelSize: 10
@@ -292,7 +295,7 @@ Item {
                                                                                  event.angleDelta.y))
         }
         Text {
-            font.family: workspace.font
+            font.family: page.workspaceFont
             objectName: "knowledge-empty"
             visible: page.visibleConcepts.length === 0
             anchors.centerIn: parent
@@ -346,7 +349,7 @@ Item {
             width: details.availableWidth
             spacing: 15
             Text {
-                font.family: workspace.font
+                font.family: page.workspaceFont
                 Layout.fillWidth: true
                 text: page.selected ? page.selected.label : "Выбери понятие"
                 textFormat: Text.PlainText
@@ -355,7 +358,7 @@ Item {
                 wrapMode: Text.WordWrap
             }
             Text {
-                font.family: workspace.font
+                font.family: page.workspaceFont
                 Layout.fillWidth: true
                 text: page.selected ? page.statusText(page.selected.status) :
                                       "Открой понятие, чтобы увидеть основания оценки и исходные учебные шаги."
@@ -364,7 +367,7 @@ Item {
                 wrapMode: Text.WordWrap
             }
             Text {
-                font.family: workspace.font
+                font.family: page.workspaceFont
                 Layout.fillWidth: true
                 text: page.selected ? page.selected.reason : ""
                 textFormat: Text.PlainText
@@ -373,7 +376,7 @@ Item {
                 wrapMode: Text.WordWrap
             }
             Text {
-                font.family: workspace.font
+                font.family: page.workspaceFont
                 Layout.fillWidth: true
                 visible: !!page.selected
                 text: "Достоверность материала: " + (page.selected ? ({
@@ -390,7 +393,7 @@ Item {
                 wrapMode: Text.WordWrap
             }
             Text {
-                font.family: workspace.font
+                font.family: page.workspaceFont
                 Layout.fillWidth: true
                 visible: !!page.selected && !!page.selected.misconception
                 text: page.selected ? "ПРОБЕЛ\n" + page.selected.misconception : ""
@@ -417,7 +420,7 @@ Item {
                 }
             }
             Text {
-                font.family: workspace.font
+                font.family: page.workspaceFont
                 visible: !!page.selected
                 text: "ОСНОВАНИЯ"
                 color: "#777777"
@@ -430,7 +433,7 @@ Item {
                     required property var modelData
                     Layout.fillWidth: true
                     Text {
-                        font.family: workspace.font
+                        font.family: page.workspaceFont
                         Layout.fillWidth: true
                         text: evidenceEntry.modelData.reason
                         textFormat: Text.PlainText
@@ -439,7 +442,7 @@ Item {
                         font.pixelSize: 11
                     }
                     Text {
-                        font.family: workspace.font
+                        font.family: page.workspaceFont
                         Layout.fillWidth: true
                         text: evidenceEntry.modelData.source.payload.text
                               || evidenceEntry.modelData.source.payload.answer
@@ -457,7 +460,8 @@ Item {
                                  !evidenceEntry.modelData.source.course
                         text: "Открыть учебный шаг ↗"
                         leftPadding: 0
-                        onClicked: workspace.openKnowledgeEvidence(evidenceEntry.modelData.event)
+                        onClicked: page.workspaceController.openKnowledgeEvidence(
+                                       evidenceEntry.modelData.event)
                     }
                 }
             }

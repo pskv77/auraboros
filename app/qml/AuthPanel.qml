@@ -3,12 +3,31 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 ColumnLayout {
-    visible: !!ai.data.auth.message || !!ai.data.auth.promptId
+    id: authPanel
+    required property var controller
+    required property string fontFamily
+    readonly property var viewData: controller && controller.data ? controller.data : ({
+                                                                                           auth: {},
+                                                                                           busy: false
+                                                                                       })
+    property bool promptAllowsEmpty: !!viewData.auth.prompt && viewData.auth.prompt.optional
+                                     === true
+
+    property bool promptInputValid: authChoice.visible ? authChoice.currentIndex >= 0 :
+                                                         promptAllowsEmpty || authCode.text.trim(
+                                                             ).length > 0
+    function submitPrompt() {
+        if (!promptInputValid)
+            return;
+        controller.authReply(authChoice.visible ? authChoice.currentValue : authCode.text);
+        authCode.clear();
+    }
+    visible: !!viewData.auth.message || !!viewData.auth.promptId
     spacing: 16
     Text {
-        font.family: workspace.font
+        font.family: authPanel.fontFamily
         Layout.fillWidth: true
-        text: ai.data.auth.message || ""
+        text: authPanel.viewData.auth.message || ""
         color: "#b0b0b0"
         font.pixelSize: 13
         wrapMode: Text.WordWrap
@@ -16,35 +35,37 @@ ColumnLayout {
     }
     RowLayout {
         ActionButton {
-            visible: !!ai.data.auth.url
+            visible: !!authPanel.viewData.auth.url
             text: "Открыть страницу входа ↗"
-            onClicked: ai.openAuth()
+            onClicked: authPanel.controller.openAuth()
         }
         ActionButton {
-            visible: ai.data.busy
+            visible: authPanel.viewData.busy
             text: "Отменить вход"
-            onClicked: ai.cancel()
+            onClicked: authPanel.controller.cancel()
         }
     }
     MonoCombo {
         id: authChoice
-        visible: !!ai.data.auth.promptId && ai.data.auth.prompt && ai.data.auth.prompt.type
-                 === "select"
+        visible: !!authPanel.viewData.auth.promptId && authPanel.viewData.auth.prompt
+                 && authPanel.viewData.auth.prompt.type === "select"
         Layout.fillWidth: true
-        model: ai.data.auth.prompt ? ai.data.auth.prompt.options || [] : []
+        model: authPanel.viewData.auth.prompt ? authPanel.viewData.auth.prompt.options || [] : []
         textRole: "label"
         valueRole: "id"
     }
     TextField {
         id: authCode
+        objectName: "auth-input"
         Layout.fillWidth: true
         implicitHeight: 45
-        visible: !!ai.data.auth.promptId && ai.data.auth.prompt && ai.data.auth.prompt.type
-                 !== "select"
-        placeholderText: ai.data.auth.prompt ? ai.data.auth.prompt.placeholder
-                                               || "Код или URL из браузера" : ""
-        echoMode: ai.data.auth.prompt && ai.data.auth.prompt.type === "secret" ? TextInput.Password :
-                                                                                 TextInput.Normal
+        visible: !!authPanel.viewData.auth.promptId && authPanel.viewData.auth.prompt
+                 && authPanel.viewData.auth.prompt.type !== "select"
+        placeholderText: authPanel.viewData.auth.prompt
+                         ? authPanel.viewData.auth.prompt.placeholder || "Код или URL из браузера" :
+                           ""
+        echoMode: authPanel.viewData.auth.prompt && authPanel.viewData.auth.prompt.type
+                  === "secret" ? TextInput.Password : TextInput.Normal
         color: "#dddddd"
         placeholderTextColor: "#666666"
         padding: 14
@@ -52,19 +73,14 @@ ColumnLayout {
             color: "#101010"
             radius: 5
         }
-        onAccepted: {
-            ai.authReply(text);
-            clear();
-        }
+        onAccepted: authPanel.submitPrompt()
     }
     ActionButton {
-        visible: !!ai.data.auth.promptId
+        objectName: "auth-continue"
+        visible: !!authPanel.viewData.auth.promptId
         text: "Продолжить"
         primary: true
-        enabled: authChoice.visible ? authChoice.currentIndex >= 0 : authCode.text.trim().length > 0
-        onClicked: {
-            ai.authReply(authChoice.visible ? authChoice.currentValue : authCode.text);
-            authCode.clear();
-        }
+        enabled: authPanel.promptInputValid
+        onClicked: authPanel.submitPrompt()
     }
 }

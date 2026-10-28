@@ -4,6 +4,9 @@ import QtQuick.Layouts
 
 ColumnLayout {
     id: panel
+    required property var board
+    readonly property var workspaceController: panel.board.workspaceController
+    readonly property string workspaceFont: panel.board.workspaceFont
     property var records: []
     property bool stale: false
     property bool history: false
@@ -25,14 +28,14 @@ ColumnLayout {
         }[status] || "Не проверено";
     }
     Text {
-        font.family: workspace.font
+        font.family: panel.workspaceFont
         Layout.fillWidth: true
         text: "Источники и проверка"
         color: "#aaaaaa"
         font.pixelSize: 12
     }
     Text {
-        font.family: workspace.font
+        font.family: panel.workspaceFont
         Layout.fillWidth: true
         visible: !panel.records.length || panel.stale
         text: panel.stale ? "Материал изменён после проверки." : "Не проверено"
@@ -50,7 +53,7 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 8
             Text {
-                font.family: workspace.font
+                font.family: panel.workspaceFont
                 Layout.fillWidth: true
                 text: panel.statusText(recordView.result.status) + " · "
                       + recordView.result.checkedAt.slice(0, 10)
@@ -59,7 +62,7 @@ ColumnLayout {
                 wrapMode: Text.WordWrap
             }
             Text {
-                font.family: workspace.font
+                font.family: panel.workspaceFont
                 Layout.fillWidth: true
                 visible: !!recordView.result.limitation
                 text: recordView.result.limitation || ""
@@ -76,7 +79,7 @@ ColumnLayout {
                     text: modelData.id + " · " + modelData.title + " ↗"
                     quiet: true
                     leftPadding: 0
-                    onClicked: workspace.openSource(modelData.url)
+                    onClicked: panel.workspaceController.openSource(modelData.url)
                 }
             }
             ActionButton {
@@ -95,7 +98,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 5
                     Text {
-                        font.family: workspace.font
+                        font.family: panel.workspaceFont
                         Layout.fillWidth: true
                         text: panel.verdictText(claimView.modelData.verdict) + " · "
                               + claimView.modelData.text
@@ -105,7 +108,7 @@ ColumnLayout {
                         wrapMode: Text.WordWrap
                     }
                     Text {
-                        font.family: workspace.font
+                        font.family: panel.workspaceFont
                         Layout.fillWidth: true
                         text: claimView.modelData.explanation
                         textFormat: Text.PlainText
@@ -116,7 +119,7 @@ ColumnLayout {
                     Repeater {
                         model: claimView.modelData.citations
                         delegate: Text {
-                            font.family: workspace.font
+                            font.family: panel.workspaceFont
                             required property var modelData
                             Layout.fillWidth: true
                             text: modelData.source + ": «" + modelData.quote + "»"

@@ -8,6 +8,8 @@ Rectangle {
     objectName: "node-" + card.node.id
     required property var node
     required property var board
+    readonly property var workspaceController: card.board.workspaceController
+    readonly property string workspaceFont: card.board.workspaceFont
     property bool editing: false
     property bool selected: board.selectedNode === card.node.id
     property bool hasChildren: board.current ? board.current.nodes.some(n => n.parent
@@ -41,28 +43,33 @@ Rectangle {
                 spacing: 12
                 anchors.verticalCenter: parent.verticalCenter
                 Text {
-                    font.family: workspace.font
-                    text: card.node.kind === "quiz" ? "?" : card.node.kind === "user" || card.node.kind === "draft"
-                                                      ? "↗" : "✦"
+                    font.family: card.workspaceFont
+                    text: card.node.kind === "quiz" ? "?" 
+                        : card.node.kind === "diagram" ? "⊞"
+                        : card.node.kind === "image" ? "▨"
+                        : card.node.kind === "questionnaire" ? "☑"
+                        : card.node.kind === "user" || card.node.kind === "draft" ? "↗" 
+                        : "✦"
                     color: "#7d7d7d"
                     font.pixelSize: 13
                 }
                 Text {
-                    font.family: workspace.font
-                    text: card.node.kind === "quiz" ? "ПРОВЕРКА ПОНИМАНИЯ" : card.node.kind
-                                                      === "draft" ? "НОВЫЙ ВОПРОС" : card.node.kind
-                                                                    === "user" ? "ТВОЙ ВОПРОС" :
-                                                                                 card.node.kind
-                                                                                 === "context"
-                                                                                 ? "ОТПРАВНАЯ ТОЧКА" :
-                                                                                   "AURABOROS"
+                    font.family: card.workspaceFont
+                    text: card.node.kind === "quiz" ? "ПРОВЕРКА ПОНИМАНИЯ" 
+                        : card.node.kind === "diagram" ? "БЛОК-СХЕМА"
+                        : card.node.kind === "image" ? "ИЗОБРАЖЕНИЕ"
+                        : card.node.kind === "questionnaire" ? "ОПРОСНИК"
+                        : card.node.kind === "draft" ? "НОВЫЙ ВОПРОС" 
+                        : card.node.kind === "user" ? "ТВОЙ ВОПРОС" 
+                        : card.node.kind === "context" ? "ОТПРАВНАЯ ТОЧКА" 
+                        : "AURABOROS"
                     color: "#6e6e6e"
                     font.pixelSize: 9
                     font.letterSpacing: 1.7
                 }
             }
             Text {
-                font.family: workspace.font
+                font.family: card.workspaceFont
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 text: "⠿"
@@ -80,13 +87,13 @@ Rectangle {
                     card.z = ++card.board.topZ;
                 }
                 onReleased: {
-                    workspace.move(card.node.id, card.x, card.y);
+                    card.workspaceController.move(card.node.id, card.x, card.y);
                     card.board.redraw();
                 }
             }
         }
         Text {
-            font.family: workspace.font
+            font.family: card.workspaceFont
             Layout.fillWidth: true
             textFormat: Text.PlainText
             text: card.node.kind === "complete" ? "Урок завершён" : card.node.title
@@ -97,13 +104,13 @@ Rectangle {
             lineHeight: 1.2
         }
         Text {
-            font.family: workspace.font
+            font.family: card.workspaceFont
             Layout.fillWidth: true
-            visible: card.node.kind !== "draft" && !card.editing
-            text: card.node.status === "streaming" && ai.stream.node === card.node.id ? (
-                                                                                            ai.stream.text
-                                                                                            || "Думаю…") :
-                                                                                        card.node.text
+            visible: card.node.kind !== "draft" && !card.editing && card.node.text !== ""
+            text: card.node.status === "streaming" && card.board.aiStream.node === card.node.id ? (
+                                                                                                      card.board.aiStream.text
+                                                                                                      || "Думаю…") :
+                                                                                                  card.node.text
             color: "#a6a6a6"
             font.pixelSize: 15
             lineHeight: 1.6
@@ -120,7 +127,7 @@ Rectangle {
             placeholderTextColor: "#575757"
             text: card.editing || card.node.kind === "draft" ? card.node.text : ""
             onTextChanged: if (card.node.kind === "draft" && !card.editing)
-                               workspace.updateDraft(card.node.id, text)
+                               card.workspaceController.updateDraft(card.node.id, text)
             color: "#dddddd"
             font.pixelSize: 15
             wrapMode: TextEdit.Wrap
@@ -128,7 +135,7 @@ Rectangle {
             background: Item {}
         }
         Text {
-            font.family: workspace.font
+            font.family: card.workspaceFont
             Layout.fillWidth: true
             visible: card.node.status === "error" || card.node.status === "interrupted"
             textFormat: Text.PlainText
@@ -147,26 +154,26 @@ Rectangle {
                          !card.hasChildren && card.node.status !== "streaming" && card.node.status
                          !== "error" && card.node.status !== "interrupted"
                 text: card.node.kind === "user" ? "Получить ответ ↗" : "Продолжить ↗"
-                enabled: !ai.data.busy
-                onClicked: ai.continueLesson(card.node.id)
+                enabled: !card.board.aiData.busy
+                onClicked: card.board.aiController.continueLesson(card.node.id)
             }
             ActionButton {
                 visible: card.node.kind === "context" && !card.hasChildren
                 text: "Начать объяснение ↗"
-                enabled: !ai.data.busy
-                onClicked: ai.startLesson()
+                enabled: !card.board.aiData.busy
+                onClicked: card.board.aiController.startLesson()
             }
             ActionButton {
                 visible: card.node.status === "error" || card.node.status === "interrupted"
                 text: "Повторить ↗"
-                enabled: !ai.data.busy
-                onClicked: ai.retry(card.node.id)
+                enabled: !card.board.aiData.busy
+                onClicked: card.board.aiController.retry(card.node.id)
             }
             ActionButton {
                 visible: card.node.kind === "complete"
                 text: "Следующий урок ↗"
-                enabled: !ai.data.busy
-                onClicked: ai.nextLesson()
+                enabled: !card.board.aiData.busy
+                onClicked: card.board.aiController.nextLesson()
             }
             ActionButton {
                 visible: card.node.kind === "complete"
@@ -174,12 +181,13 @@ Rectangle {
                 onClicked: card.board.section = "courses"
             }
         }
+        
         ColumnLayout {
             visible: card.node.kind === "quiz"
             Layout.fillWidth: true
             spacing: 3
             Text {
-                font.family: workspace.font
+                font.family: card.workspaceFont
                 Layout.fillWidth: true
                 visible: card.node.graded === false
                 text: "Достоверность задания оспорена. Ответ сохраняется без оценки освоения."
@@ -209,7 +217,7 @@ Rectangle {
                         border.width: 1
                         border.color: card.node.answer === quizOption.index ? "#dedede" : "#454545"
                         Text {
-                            font.family: workspace.font
+                            font.family: card.workspaceFont
                             anchors.centerIn: parent
                             text: card.node.answer === quizOption.index ? "•" : ""
                             color: "#111111"
@@ -218,7 +226,7 @@ Rectangle {
                     }
                     Text {
                         id: optionText
-                        font.family: workspace.font
+                        font.family: card.workspaceFont
                         x: 31
                         y: 13
                         width: parent.width - 40
@@ -235,7 +243,7 @@ Rectangle {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         enabled: card.node.answer === -1
-                        onClicked: workspace.answer(card.node.id, quizOption.index)
+                        onClicked: card.workspaceController.answer(card.node.id, quizOption.index)
                     }
                 }
             }
@@ -244,10 +252,10 @@ Rectangle {
                 text: "Пока не знаю"
                 quiet: true
                 leftPadding: 0
-                onClicked: workspace.answer(card.node.id, -2)
+                onClicked: card.workspaceController.answer(card.node.id, -2)
             }
             Text {
-                font.family: workspace.font
+                font.family: card.workspaceFont
                 Layout.fillWidth: true
                 visible: card.node.answer !== undefined && card.node.answer !== -1
                 text: card.node.graded === false ? "Ответ сохранён без оценки. " + (
@@ -267,6 +275,109 @@ Rectangle {
                 lineHeight: 1.5
             }
         }
+
+        ColumnLayout {
+            visible: card.node.kind === "diagram"
+            Layout.fillWidth: true
+            spacing: 8
+            
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 250
+                color: "#111111"
+                radius: 6
+                clip: true
+                
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    source: card.node.imageUrl || ""
+                    fillMode: Image.PreserveAspectFit
+                    visible: card.node.imageUrl !== ""
+                    
+                    BusyIndicator {
+                        anchors.centerIn: parent
+                        running: parent.status === Image.Loading
+                        visible: running
+                    }
+                }
+                
+                Text {
+                    visible: card.node.imageUrl === ""
+                    anchors.centerIn: parent
+                    text: "Код схемы:\n" + (card.node.diagramCode || "")
+                    color: "#888888"
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
+                }
+            }
+            Text {
+                font.family: workspace.font
+                Layout.fillWidth: true
+                visible: card.node.text !== ""
+                text: card.node.text
+                color: "#a6a6a6"
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        ColumnLayout {
+            visible: card.node.kind === "image"
+            Layout.fillWidth: true
+            spacing: 8
+            
+            Image {
+                Layout.fillWidth: true
+                Layout.preferredHeight: width * 0.6
+                source: card.node.imageUrl || ""
+                fillMode: Image.PreserveAspectFit
+                visible: card.node.imageUrl !== ""
+            }
+            Text {
+                visible: card.node.imageUrl === ""
+                Layout.fillWidth: true
+                text: "Ожидает генерации по промпту: " + (card.node.imagePrompt || "")
+                color: "#888888"
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        ColumnLayout {
+            visible: card.node.kind === "questionnaire"
+            Layout.fillWidth: true
+            spacing: 12
+            
+            Repeater {
+                model: card.node.questionnaire || []
+                delegate: ColumnLayout {
+                    required property var modelData
+                    required property int index
+                    Layout.fillWidth: true
+                    spacing: 6
+                    
+                    Text {
+                        font.family: workspace.font
+                        Layout.fillWidth: true
+                        text: (index + 1) + ". " + modelData.text
+                        color: "#dddddd"
+                        font.pixelSize: 14
+                        wrapMode: Text.WordWrap
+                    }
+                    
+                    Repeater {
+                        model: modelData.type === "choice" ? modelData.options : []
+                        delegate: ActionButton {
+                            text: modelData
+                            quiet: true
+                            onClicked: console.log("Ответ на вопрос", index, ":", modelData)
+                        }
+                    }
+                }
+            }
+        }
+
         RowLayout {
             Layout.fillWidth: true
             visible: card.node.kind !== "draft" && !card.editing
@@ -276,13 +387,13 @@ Rectangle {
                 text: "+ вопрос"
                 quiet: true
                 leftPadding: 0
-                onClicked: workspace.draft(card.node.id)
+                onClicked: card.workspaceController.draft(card.node.id)
             }
             ActionButton {
                 text: "суб-урок ↗"
                 quiet: true
                 enabled: card.node.status !== "streaming"
-                onClicked: workspace.sublesson(card.node.id)
+                onClicked: card.workspaceController.sublesson(card.node.id)
             }
             Item {
                 Layout.fillWidth: true
@@ -292,7 +403,7 @@ Rectangle {
                 text: "✎"
                 quiet: true
                 implicitWidth: 26
-                enabled: !ai.data.busy
+                enabled: !card.board.aiData.busy
                 onClicked: {
                     card.editing = true;
                     input.text = card.node.text;
@@ -301,6 +412,7 @@ Rectangle {
             }
         }
         FactCheckPanel {
+            board: card.board
             objectName: "factcheck-" + card.node.id
             Layout.fillWidth: true
             visible: (card.node.kind === "ai" || card.node.kind === "complete" || (card.node.kind === "quiz"
@@ -317,14 +429,14 @@ Rectangle {
                      && card.node.status !== "streaming"
             text: "Проверить"
             quiet: true
-            enabled: !ai.data.busy && !!card.node.text
-            onClicked: ai.factCheck(card.node.id)
+            enabled: !card.board.aiData.busy && !!card.node.text
+            onClicked: card.board.aiController.factCheck(card.node.id)
         }
         ColumnLayout {
             Layout.fillWidth: true
             visible: card.node.kind === "draft" || card.editing
             Text {
-                font.family: workspace.font
+                font.family: card.workspaceFont
                 visible: card.editing
                 Layout.fillWidth: true
                 text: "Продолжение этой ветки будет удалено. Суб-уроки сохранятся."
@@ -336,13 +448,13 @@ Rectangle {
                 ActionButton {
                     text: card.editing ? "Сохранить" : "Отправить ↗"
                     primary: true
-                    enabled: input.text.trim().length > 0 && !ai.data.busy
+                    enabled: input.text.trim().length > 0 && !card.board.aiData.busy
                     onClicked: {
                         if (card.editing) {
-                            workspace.edit(card.node.id, input.text);
+                            card.workspaceController.edit(card.node.id, input.text);
                             card.editing = false;
                         } else
-                            workspace.submit(card.node.id, input.text);
+                            card.workspaceController.submit(card.node.id, input.text);
                     }
                 }
                 ActionButton {
@@ -352,7 +464,7 @@ Rectangle {
                         if (card.editing)
                             card.editing = false;
                         else
-                            workspace.discard(card.node.id);
+                            card.workspaceController.discard(card.node.id);
                     }
                 }
             }

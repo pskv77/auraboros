@@ -104,6 +104,7 @@ export interface TurnOptions {
   onSession?: (session: AgentSession) => void;
   isCancelled?: () => boolean;
   research?: import('../research.mjs').Research;
+  bridge?: any; 
 }
 export interface Job {
   id: string;

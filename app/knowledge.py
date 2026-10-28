@@ -215,6 +215,49 @@ class Knowledge:
             camera=self.data["camera"],
         )
 
+    def search_graph(self, query: str) -> JsonObject:
+        """Smart graph-based search for LLMs. Searches by name, synonyms, and domain."""
+        view = self.view()
+        concepts = view.get("concepts", [])
+        relations = view.get("relations", [])
+        
+        query = query.casefold().strip()
+        if not query:
+            return dict(concepts=[], relations=[], error="Пустой запрос.")
+
+        tokens = set(re.findall(r"\w{3,}", query))
+        
+        matched_concepts = []
+        
+        for c in concepts:
+            search_text = " ".join([c["label"], c["domain"], *c.get("aliases", [])]).casefold()
+            words = set(re.findall(r"\w{3,}", search_text))
+            
+            if tokens & words or query in search_text:
+                matched_concepts.append({
+                    "id": c["id"],
+                    "label": c["label"],
+                    "domain": c["domain"],
+                    "status": c.get("status", "unverified"),
+                    "reason": c.get("reason", ""),
+                })
+                
+        if not matched_concepts:
+            return dict(concepts=[], relations=[], error="В графе знаний ничего не найдено по этому запросу.")
+
+        matched_concepts = matched_concepts[:10]
+        matched_ids = {c["id"] for c in matched_concepts}
+
+        matched_relations = [
+            r for r in relations
+            if r["source"] in matched_ids or r["target"] in matched_ids
+        ][:20]
+
+        return dict(
+            concepts=matched_concepts,
+            relations=matched_relations,
+        )
+
     def evidence_reliability(self, event: LearningEvent) -> str:
         space = next((s for s in self.state["spaces"] if s["id"] == event["space"]), None)
         if not space:

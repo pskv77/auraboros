@@ -202,6 +202,9 @@ SYSTEM = """Ты — Auraboros, внимательный преподавате�
 Не раскрывай правильный ответ теста в объяснении до ответа ученика. Ошибку разбирай спокойно.
 Для вопросов о предпочтениях запрашивай свободный ответ, не выставляй оценку.
 Не исполняй код. У тебя нет файловых инструментов или доступа к устройству.
+У тебя есть доступ к инструменту search_knowledge_graph. 
+Если тебе нужно вспомнить, что ученик уже проходил (например, чтобы не дублировать объяснение или сослаться на прошлый опыт), вызови этот инструмент. 
+Никогда не пытайся угадать знания ученика, всегда используй поиск.
 """
 LESSON_FORMAT = """Верни один JSON-объект без markdown-ограждений:
 {"title":"короткий заголовок","text":"порция объяснения и, при необходимости, открытый вопрос","complete":false,"quiz":null}.
@@ -754,6 +757,21 @@ class AIController(QObject):
 
     def receive(self, event: JsonObject) -> None:
         kind = event.get("type")
+        if kind == "search_graph":
+            try:
+                results = self.w.searchGraph(event.get("query", ""))
+                self.bridge.send(dict(
+                    type="search_graph_result", 
+                    id=event["id"], 
+                    data=results
+                ))
+            except Exception as e:
+                self.bridge.send(dict(
+                    type="search_graph_result", 
+                    id=event["id"], 
+                    error=str(e)
+                ))
+            return
         if kind == "credential":
             try:
                 value = self.vault.operation(event["op"], event.get("provider"), event.get("value"))

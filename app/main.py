@@ -182,6 +182,10 @@ class Workspace(QObject):
             self.learning.data["camera"] = dict(x=x, y=y, zoom=zoom)
             self.save(False)
 
+    @Slot(str, result="QVariantMap")
+    def searchGraph(self, query: str) -> JsonObject:
+        return self.learning.search_graph(query)
+
     @Slot(str)
     def openKnowledgeEvidence(self, event_id: str) -> None:
         event = next(

@@ -6,6 +6,7 @@ import {
 } from '@earendil-works/pi-coding-agent';
 import { learningFields } from './learning.mjs';
 import { FACTCHECK_PROMPT, SourceRegistry, validateFactCheck } from './factcheck.mjs';
+import { createGraphSearchTool } from './graph-search.mjs';
 
 /**
  * @param {string} raw
@@ -118,6 +119,7 @@ export async function runTurn({
   onSession,
   isCancelled,
   research,
+  bridge,
 }) {
   const settings = SettingsManager.inMemory({
     compaction: { enabled: false },
@@ -145,8 +147,8 @@ export async function runTurn({
     modelRuntime: runtime,
     model,
     thinkingLevel: 'off',
-    tools: kind === 'test' ? [] : ['load_skill', 'research_web'],
-    customTools: kind === 'test' ? [] : research?.tools() || [],
+    tools: kind === 'test' ? [] : ['load_skill', 'research_web', 'search_knowledge_graph'],
+    customTools: kind === 'test' ? [] : /** @type {any} */ ([...(research?.tools() || []), createGraphSearchTool(bridge)]),
     noTools: 'builtin',
     settingsManager: settings,
     resourceLoader: loader,

@@ -97,6 +97,7 @@ Item {
             color: page.graph.error ? "#dddddd" : "#858585"
             font.pixelSize: 11
         }
+        
         RowLayout {
             Layout.fillWidth: true
             TextField {
@@ -104,12 +105,22 @@ Item {
                 objectName: "knowledge-search"
                 Layout.fillWidth: true
                 implicitHeight: 44
-                placeholderText: "Найти понятие"
+                placeholderText: "Найти понятие (Enter — умный поиск API)"
                 color: "#dddddd"
                 placeholderTextColor: "#666666"
                 background: Rectangle {
                     color: "#101010"
                     radius: 5
+                }
+                
+                property string apiResult: ""
+                onAccepted: {
+                    let res = workspace.searchGraph(text)
+                    if (res.error) {
+                        apiResult = "API: " + res.error
+                    } else {
+                        apiResult = "Умный поиск (API) нашёл концептов: " + res.concepts.length
+                    }
                 }
             }
             MonoCombo {
@@ -126,7 +137,18 @@ Item {
                 model: ["Все курсы"].concat(page.board.workspaceState.courses.map(c => c.title))
             }
         }
+        
+        Text {
+            font.family: workspace.font
+            Layout.fillWidth: true
+            visible: search.apiResult !== ""
+            text: search.apiResult
+            color: "#c1a078"
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+        }
     }
+    
     Rectangle {
         id: canvasArea
         objectName: "knowledge-canvas"

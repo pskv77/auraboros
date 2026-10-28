@@ -123,6 +123,7 @@ export interface TurnOptions {
   onSession?: (session: AgentSession) => void;
   isCancelled?: () => boolean;
   research?: import('../research.mjs').Research;
+  bridge?: any; 
   allowFormatRetry?: boolean;
   thinkingLevel?: import('@earendil-works/pi-ai').ModelThinkingLevel;
 }

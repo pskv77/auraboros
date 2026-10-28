@@ -6,6 +6,7 @@ import {
 } from '@earendil-works/pi-coding-agent';
 import { learningFields } from './learning.mjs';
 import { FACTCHECK_PROMPT, SourceRegistry, validateFactCheck } from './factcheck.mjs';
+import { createGraphSearchTool } from './graph-search.mjs';
 
 export class TurnOutputError extends Error {
   /** @param {'text_instead_of_json' | 'invalid_json' | 'invalid_schema' | 'incomplete' | 'unsupported_completion'} code @param {string} message @param {boolean} [retryable] */
@@ -228,6 +229,7 @@ export async function runTurn({
   onSession,
   isCancelled,
   research,
+  bridge,
   allowFormatRetry = false,
   thinkingLevel = 'off',
 }) {
@@ -256,6 +258,9 @@ export async function runTurn({
     agentDir: cwd,
     modelRuntime: runtime,
     model,
+    thinkingLevel: 'off',
+    tools: kind === 'test' ? [] : ['load_skill', 'research_web', 'search_knowledge_graph'],
+    customTools: kind === 'test' ? [] : /** @type {any} */ ([...(research?.tools() || []), createGraphSearchTool(bridge)]),
     thinkingLevel,
     tools: kind === 'test' ? [] : ['load_skill', 'research_web'],
     customTools: kind === 'test' ? [] : research?.tools() || [],
